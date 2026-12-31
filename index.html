@@ -139,7 +139,7 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
   <label><input type="checkbox" id="caps" checked> Show captions</label>
   <label>Font <select id="capfont"><option>Hoefler Text</option><option>Georgia</option><option>Impact</option><option>Arial Black</option></select></label>
   <label>Colour <input type="color" id="color" value="#ffffff"></label>
-  <label>Style <select id="words"><option value="1">One word at a time</option><option value="3" selected>Short phrases</option></select></label>
+  <label>Style <select id="words"><option value="1">One word at a time</option><option value="2" selected>Two words at a time</option></select></label>
   <label><input type="checkbox" id="upper"> All capitals</label>
   <label>Upload a font file (if HoeflerTxt isn’t showing)<br><input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label>
   <p id="timing" hidden><button id="earlier">All text earlier</button> <button id="later">All text later</button></p>
@@ -2232,7 +2232,7 @@ async function findWords(audio){
 function group(words,size){
   const out=[];let cur;
   words.forEach(w=>{
-    if(cur&&cur.n<size&&w.a-cur.b<.6&&!/[.!?]$/.test(cur.text)){cur.text+=' '+w.text;cur.b=w.b;cur.n++}
+    if(cur&&cur.n<size&&(cur.text+' '+w.text).length<=18&&w.a-cur.b<.6&&!/[.!?]$/.test(cur.text)){cur.text+=' '+w.text;cur.b=w.b;cur.n++}
     else out.push(cur={...w,n:1});
   });
   return out;
@@ -2243,6 +2243,11 @@ const fontName=()=>(custom?'MyFont,':'')+'Rubik, "Arial Rounded MT Bold", Arial,
 const loadFont=()=>Promise.all(['600 96px Rubik','600 96px Oswald','800 96px Unbounded'].map(f=>document.fonts.load(f))).catch(()=>{});
 loadFont();
 // each style: font, capitals, and how the letters are painted
+// capital letters come out this tall (on a 1920 wide frame) in every preset, the same as the inverted text
+function capHeight(g,font,weight){
+  g.save();g.font=`${weight} 100px ${font}`;g.textBaseline='alphabetic';g.letterSpacing='0px';
+  const tall=g.measureText('H').actualBoundingBoxAscent;g.restore();return tall;
+}
 const textStyles={
   box:{},
   invert:{invert:true},
@@ -2271,7 +2276,8 @@ function caption(text,font,g,cv){
   if(look.invert)font='Oswald, "Arial Narrow", Impact, sans-serif';
   if(look.sxven){font='Unbounded, "Arial Black", sans-serif';weight=800}
   if(look.invert||look.sxven||$('upper').checked)text=text.toUpperCase();
-  const k=cv.width/1920;let size=(look.invert?100:look.sxven?76:80)*k;const set=()=>g.font=`${weight} ${size}px ${font}`;
+  const k=cv.width/1920, inverted=capHeight(g,'Oswald, "Arial Narrow", Impact, sans-serif',600)*.7;
+  let size=(look.invert?100:100*inverted/capHeight(g,font,weight))*k;const set=()=>g.font=`${weight} ${size}px ${font}`;
   g.save();if(look.invert)g.letterSpacing=2*k+'px';
   const sx=look.invert?1.4:1, sy=look.invert?.7:1;
   set();while(g.measureText(text).width*sx>cv.width*.88&&size>24*k){size-=2*k;set()}
