@@ -39,6 +39,9 @@ summary{cursor:pointer;font-weight:600}
 canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 #cv{margin:14px auto;max-height:60vh}
 #pc{width:100%;touch-action:none}
+#stage{position:relative;isolation:isolate;background:#000;border-radius:8px;overflow:hidden}
+#stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#stage #pc{position:relative;background:transparent}
 #note{width:min(420px,100%)}
 #clock{font-variant-numeric:tabular-nums;color:var(--soft)}
 #trackwrap{overflow-x:auto;background:#121216;border:1px solid var(--line);border-radius:8px;padding:0 0 4px}
@@ -2087,17 +2090,143 @@ $('apply').onclick=()=>{
   $('note').value='';
 };
 
-let speech;
+// Safari often can't take the sound straight out of a video, so there are several ways of getting it
+const soundCache=new WeakMap();
+function soundOf(file){
+  if(!soundCache.has(file)){
+    const work=readSound(file);soundCache.set(file,work);work.catch(()=>soundCache.delete(file));
+  }
+  return soundCache.get(file);
+}
+const decodeSound=data=>new Promise((ok,no)=>new OfflineAudioContext(2,1,48000).decodeAudioData(data,ok,e=>no(e||new Error('Decoding failed'))));
+async function readSound(file){
+  try{return await decodeSound(await file.arrayBuffer())}catch(e){console.warn('Taking the sound out by hand',e)}
+  let track=null;
+  try{track=await soundTrack(file)}catch(e){console.warn(e)}
+  if(track===false)throw new Error('This video has no sound in it.');
+  if(track){
+    if(track.pcm)return track.pcm;
+    if(track.aac){
+      try{return await decodeSound(adts(track))}catch(e){console.warn('ADTS failed',e)}
+      try{return await decodePieces(track)}catch(e){console.warn('AudioDecoder failed',e)}
+    }
+  }
+  try{return await decodeSound(await ffmpegSound(file))}
+  catch(e){console.error(e);throw new Error('The sound in this file couldn’t be read. Try saving it again as an MP4.')}
+}
+// false: there is no sound. null: not a file this can read.
+async function soundTrack(file){
+  await loadBox();
+  const box=MP4Box.createFile(), samples=[];let info;
+  box.onReady=i=>{
+    info=i;const t=i.audioTracks[0];if(!t)return;
+    box.onSamples=(id,user,list)=>{for(const x of list)samples.push(x)};
+    box.setExtractionOptions(t.id,null,{nbSamples:1e5});box.start();
+  };
+  const data=await file.arrayBuffer();data.fileStart=0;box.appendBuffer(data);box.flush();
+  if(!info)return null;
+  const t=info.audioTracks[0];if(!t)return info.tracks.length===info.videoTracks.length?false:null;
+  if(!samples.length)return null;
+  const entry=box.getTrackById(t.id).mdia.minf.stbl.stsd.entries[0], kind=entry.type;
+  const channels=t.audio.channel_count||2, rate=t.audio.sample_rate||48000;
+  if(/^(sowt|twos|in24|fl32|lpcm)$/.test(kind)){
+    const bytes=samples.reduce((a,x)=>a+x.data.byteLength,0), all=new Uint8Array(bytes);let at=0;
+    for(const x of samples){all.set(x.data,at);at+=x.data.byteLength}
+    const width=kind==='in24'?3:kind==='fl32'?4:(entry.samplesize||16)/8, big=kind!=='sowt', view=new DataView(all.buffer);
+    const frames=Math.floor(bytes/width/channels), out=new AudioBuffer({numberOfChannels:channels,length:frames,sampleRate:rate});
+    for(let c=0;c<channels;c++){
+      const d=out.getChannelData(c);
+      for(let i=0;i<frames;i++){
+        const p=(i*channels+c)*width;
+        d[i]=kind==='fl32'?view.getFloat32(p,!big):width===2?view.getInt16(p,!big)/32768:
+          ((view.getUint8(p+(big?0:2))<<24)|(view.getUint8(p+1)<<16)|(view.getUint8(p+(big?2:0))<<8))/2147483648;
+      }
+    }
+    return {pcm:out};
+  }
+  if(!/^mp4a/.test(kind)&&!/^mp4a/.test(t.codec))return null;
+  const asc=entry.esds?.esd?.descs?.[0]?.descs?.[0]?.data;
+  const table=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+  let type=2, index=Math.max(0,table.indexOf(rate)), ch=channels;
+  if(asc&&asc.length>1){type=asc[0]>>3;index=((asc[0]&7)<<1)|(asc[1]>>7);ch=(asc[1]>>3)&15||channels}
+  return {aac:true,samples,type:Math.min(4,type===5||type===29?2:type),index,channels:ch,rate:table[index]||rate,asc};
+}
+// plain AAC with a small header on each piece, which every browser can open
+function adts({samples,type,index,channels}){
+  const out=new Uint8Array(samples.reduce((a,x)=>a+x.data.byteLength+7,0));let at=0;
+  for(const x of samples){
+    const n=x.data.byteLength+7;
+    out.set([0xff,0xf1,((type-1)<<6)|(index<<2)|(channels>>2),((channels&3)<<6)|(n>>11),(n>>3)&255,((n&7)<<5)|31,0xfc],at);
+    out.set(x.data,at+7);at+=n;
+  }
+  return out.buffer;
+}
+async function decodePieces({samples,rate,channels,asc}){
+  if(!window.AudioDecoder)throw new Error('no AudioDecoder');
+  const parts=[];let failed=null;
+  const decoder=new AudioDecoder({output:a=>{
+    const planes=[];for(let c=0;c<a.numberOfChannels;c++){const d=new Float32Array(a.numberOfFrames);a.copyTo(d,{planeIndex:c,format:'f32-planar'});planes.push(d)}
+    parts.push({planes,rate:a.sampleRate});a.close();
+  },error:e=>failed=e});
+  decoder.configure({codec:'mp4a.40.2',sampleRate:rate,numberOfChannels:channels,...(asc?{description:new Uint8Array(asc)}:{})});
+  for(const x of samples)decoder.decode(new EncodedAudioChunk({type:'key',timestamp:Math.round(x.cts/x.timescale*1e6),data:x.data}));
+  await decoder.flush();decoder.close();
+  if(failed||!parts.length)throw failed||new Error('no sound');
+  const out=new AudioBuffer({numberOfChannels:parts[0].planes.length,length:parts.reduce((a,p)=>a+p.planes[0].length,0),sampleRate:parts[0].rate});
+  let at=0;for(const p of parts){p.planes.forEach((d,c)=>out.copyToChannel(d,c,at));at+=p.planes[0].length}
+  return out;
+}
+// last resort: the converter used for unusual clips, asked for the sound only
+async function ffmpegSound(file){
+  engine||=await startEngine();
+  return (await ask(engine,{file,audio:true})).out.buffer;
+}
+
+// speech to text runs on the side, so the screen doesn't freeze while it listens
+let speech, listener;
+function speechWorker(){
+  onmessage=async e=>{
+    try{
+      const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
+      if(!self.speech){
+        let error;
+        for(const name of e.data.models){
+          try{
+            self.speech=await pipeline('automatic-speech-recognition',name,{dtype:{encoder_model:'fp32',decoder_model_merged:'q4'},
+              progress_callback:p=>{if(p.status==='progress')postMessage({progress:Math.round(p.progress)})}});break;
+          }catch(err){error=err}
+        }
+        if(!self.speech)throw error;
+      }
+      postMessage({listening:true});
+      const r=await self.speech(e.data.data,e.data.options);
+      postMessage({chunks:r.chunks});
+    }catch(err){postMessage({error:String(err&&err.message||err)})}
+  };
+}
+function listen(data,models,options,say){
+  return new Promise((ok,no)=>{
+    listener||=new Worker(URL.createObjectURL(new Blob(['(',speechWorker.toString(),')()'],{type:'text/javascript'})),{type:'module'});
+    const stop=m=>{listener.terminate();listener=null;no(new Error(m))};
+    listener.onmessage=e=>{
+      const d=e.data;
+      if(d.progress!==undefined)return say(`Downloading the speech tool… ${d.progress}%`);
+      if(d.listening)return say('Listening to your clip…');
+      d.error?stop(d.error):ok(d.chunks);
+    };
+    listener.onerror=e=>stop(e.message||'The speech tool stopped. Close other tabs and try a shorter cut.');
+    listener.postMessage({data,models,options});
+  });
+}
 async function findWords(audio){
   const rate=16000, off=new OfflineAudioContext(1,Math.ceil(audio.duration*rate),rate), n=off.createBufferSource();
   n.buffer=audio;n.connect(off.destination);n.start();
   const data=(await off.startRendering()).getChannelData(0);
-  if(!speech){
-    const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
-    const load=name=>pipeline('automatic-speech-recognition',name,{dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}});
-    speech=await load('onnx-community/whisper-small_timestamped').catch(()=>load('onnx-community/whisper-base_timestamped'));
-  }
-  const r=await speech(data,{language:'english',task:'transcribe',return_timestamps:'word',chunk_length_s:30});
+  // an iPad doesn't have the memory for the bigger speech model
+  const models=(apple?['base','tiny']:['small','base']).map(n=>`onnx-community/whisper-${n}_timestamped`);
+  const options={language:'english',task:'transcribe',return_timestamps:'word',chunk_length_s:30};
+  const say=t=>{$('speaksay').textContent=$('capsay').textContent=t};
+  const r={chunks:await listen(data,models,options,say)};
   return r.chunks.map(c=>({text:c.text.trim(),a:c.timestamp[0],b:c.timestamp[1]??c.timestamp[0]+.5}));
 }
 function group(words,size){
@@ -2122,6 +2251,7 @@ const textStyles={
 // see-through and always lighter than the video: brightens what is underneath and keeps its colours
 function seeThrough(g,draw){
   const solid=g.globalAlpha;g.fillStyle='#fff';
+  if(apple&&g.canvas.id==='pc'){g.globalAlpha=solid*.65;draw();g.globalAlpha=solid;return}
   g.globalCompositeOperation='overlay';draw();draw();
   g.globalCompositeOperation='screen';g.globalAlpha=solid*.28;draw();
   g.globalAlpha=solid;g.globalCompositeOperation='source-over';
@@ -2260,7 +2390,7 @@ $('song').onchange=async()=>{
   if(!file)return;
   const ac=new AudioContext();
   try{
-    const b=await ac.decodeAudioData(await file.arrayBuffer()), d=b.getChannelData(0), step=Math.floor(d.length/900);
+    const b=await soundOf(file), d=b.getChannelData(0), step=Math.floor(d.length/900);
     for(let x=0;x<900;x++){let m=0;for(let i=x*step;i<(x+1)*step;i+=16)m=Math.max(m,Math.abs(d[i]));peaks.push(m)}
     songLen=b.duration;marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;songSummary();
   }catch(e){$('songerr').textContent='This file’s sound can’t be read. Try an MP3.'}
@@ -2298,8 +2428,8 @@ function canPlay(file){
     const v=document.createElement('video'), url=URL.createObjectURL(file);
     const end=ok=>{clearTimeout(timer);v.removeAttribute('src');v.load();URL.revokeObjectURL(url);done(ok)};
     const timer=setTimeout(()=>end(false),15000);
-    v.muted=true;v.preload='auto';
-    v.onloadeddata=()=>end(v.videoWidth>0);v.onerror=()=>end(false);v.src=url;
+    v.muted=true;v.playsInline=true;v.preload='auto';
+    v.onloadedmetadata=()=>end(v.videoWidth>0);v.onerror=()=>end(false);v.src=url;v.load();
   });
 }
 function workerMain(){
@@ -2314,6 +2444,11 @@ function workerMain(){
       }
       core.FS.writeFile('in',new Uint8Array(await file.arrayBuffer()));
       core.reset();
+      if(e.data.audio){
+        core.exec('-i','in','-vn','-ac','2','-ar','48000','a.wav');
+        const sound=core.FS.readFile('a.wav');core.FS.unlink('in');core.FS.unlink('a.wav');
+        return postMessage({out:sound},[sound.buffer]);
+      }
       core.exec(...(length?['-ss',String(start),'-t',String(length)]:[]),'-i','in','-map','0:v:0','-map','0:a:0?','-vf',`scale='min(${width},iw)':-2`,'-c:v','libx264','-preset','ultrafast','-g','24','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-b:a','256k','out.mp4');
       if(core.ret!==0)throw new Error(log.slice(-3).join(' '));
       const out=core.FS.readFile('out.mp4');
@@ -2354,7 +2489,7 @@ async function shrink(file,tall,say){
     const vc=await pick(VideoEncoder,[['avc',{codec:'avc1.640034',...settings}],['vp9',{codec:'vp09.00.51.08',...settings}]]);
     let sound=null, au=null;
     try{
-      sound=await new OfflineAudioContext(2,1,48000).decodeAudioData(await file.arrayBuffer());
+      sound=await soundOf(file);
       au=await pick(AudioEncoder,[['aac',{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000}],['opus',{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:192000}]]);
     }catch(e){console.warn('Could not copy the sound, so keeping the original',e);return null} // never hand back a silent copy
     const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',firstTimestampBehavior:'offset',
@@ -2471,7 +2606,7 @@ $('auto').onclick=()=>{
   job=(async()=>{
     const ac=new AudioContext();
     try{
-      const found=await findWords(await ac.decodeAudioData(await file.arrayBuffer()));
+      const found=await findWords(await soundOf(file));
       if(no!==introNo)return;
       captions=captions.filter(c=>!c.auto).concat(group(found,+$('words').value).map(c=>({text:c.text,a:c.a,b:c.b,auto:true})));
       listCaptions();
@@ -2501,12 +2636,70 @@ $('finish').onclick=()=>{
   pv.pause();range();$('savecut').hidden=false;
   $('donesay').textContent='Finished. Only the part you cut is left.';
 };
+function shareButton(where,buffer,name){
+  where.querySelector('.share')?.remove();
+  const file=new File([buffer],name,{type:'video/mp4'});
+  if(!apple||!navigator.canShare?.({files:[file]}))return;
+  const b=Object.assign(document.createElement('button'),{textContent:'Save to Photos or share',className:'share main'});
+  b.onclick=()=>navigator.share({files:[file]}).catch(()=>{});where.append(b);
+}
+// makes the cut with the device's own video chip; null if this file can't be done that way
+async function quickCut(file,start,length,tall,say){
+  if(!window.VideoEncoder||!window.AudioEncoder)return null;
+  const video=await demux(file);if(!video)return null;
+  const {config,chunks}=video, span=chunks[chunks.length-1].timestamp/1e6||1;
+  const fps=Math.min(60,Math.max(24,Math.round((chunks.length-1)/span)||30));
+  const k=Math.min(1,tall/config.codedHeight,4096/config.codedWidth), even=v=>Math.round(v*k/2)*2;
+  const width=even(config.codedWidth), height=even(config.codedHeight);
+  const settings={width,height,bitrate:tall>1080?32e6:16e6,framerate:fps};
+  const vc=await pick(VideoEncoder,[['avc',{codec:'avc1.640034',...settings}],['vp9',{codec:'vp09.00.51.08',...settings}]]);
+  const au=await pick(AudioEncoder,[['aac',{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000}],['opus',{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:192000}]]);
+  const sound=await soundOf(file).catch(()=>null);
+  const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',firstTimestampBehavior:'offset',
+    video:{codec:vc.name,width,height},...(sound?{audio:{codec:au.name,sampleRate:48000,numberOfChannels:2}}:{})});
+  let failed=null, encoder, audio, frames;
+  try{
+    encoder=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>failed=e});encoder.configure(vc.config);
+    const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const g=canvas.getContext('2d',{alpha:false});
+    frames=reader(video,start);
+    const count=Math.max(1,Math.round(length*fps));
+    for(let i=0;i<count;i++){
+      if(failed)throw failed;
+      g.drawImage(await frames.at(start+i/fps),0,0,width,height);
+      const out=new VideoFrame(canvas,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+      encoder.encode(out,{keyFrame:i%fps===0});out.close();
+      while(encoder.encodeQueueSize>8&&!failed)await new Promise(r=>setTimeout(r,8));
+      if(i%15===0)say(`Saving… ${Math.round(i/count*100)}%`);
+    }
+    await encoder.flush();
+    if(sound){
+      audio=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>failed=e});audio.configure(au.config);
+      const rate=sound.sampleRate, first=Math.floor(start*rate), total=Math.floor(length*48000);
+      const left=sound.getChannelData(0), right=sound.getChannelData(Math.min(1,sound.numberOfChannels-1));
+      for(let i=0;i<total;i+=4800){
+        const len=Math.min(4800,total-i), data=new Float32Array(len*2);
+        for(let j=0;j<len;j++){const at=first+Math.floor((i+j)*rate/48000);data[j]=left[at]||0;data[len+j]=right[at]||0}
+        const piece=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:len,numberOfChannels:2,timestamp:Math.round(i/48000*1e6),data});
+        audio.encode(piece);piece.close();
+      }
+      await audio.flush();
+    }
+    if(failed)throw failed;
+    muxer.finalize();return muxer.target.buffer;
+  }finally{
+    frames?.close();
+    for(const c of [encoder,audio])if(c&&c.state!=='closed')c.close();
+  }
+}
 $('savecut').onclick=async()=>{
   const file=introFile, no=introNo, start=trimA, length=trimB-trimA, say=t=>$('donesay').textContent=t;
   if(!file)return;
   pv.pause();$('savecut').disabled=true;converting++;$('make').disabled=true;
   const task=queue.then(async()=>{
     say('Getting ready…');
+    const tall=$('res').value==='4k'?2160:1080;
+    const quick=await quickCut(file,start,length,tall,say).catch(e=>{console.warn('Using the converter',e);return null});
+    if(quick)return {out:quick};
     engine||=await startEngine();
     return ask(engine,{file,width:$('res').value==='4k'?3840:1920,start,length},t=>say(`Saving… ${t.slice(3,8)} done.`));
   });
@@ -2516,7 +2709,7 @@ $('savecut').onclick=async()=>{
     if(no!==introNo)return;
     const name=file.name.replace(/( converted)?\.\w+$/,'')+' finished.mp4';
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'video/mp4'}));a.download=name;a.click();
-    say('Saved to your Downloads.');
+    say('Saved to your Downloads.');shareButton($('donesay').parentNode,out,name);
   }catch(e){console.error(e);engine?.terminate();engine=null;say('Couldn’t save: '+e.message)}
   finally{$('savecut').disabled=false;if(!--converting)$('make').disabled=false}
 };
@@ -2528,7 +2721,7 @@ $('speak').onclick=()=>{
   job=(async()=>{
     const ac=new OfflineAudioContext(2,1,48000);
     try{
-      const all=await ac.decodeAudioData(await file.arrayBuffer()), rate=all.sampleRate;
+      const all=await soundOf(file), rate=all.sampleRate;
       const first=Math.floor(from*rate), length=Math.max(1,Math.min(all.length,Math.ceil(to*rate))-first);
       const part=ac.createBuffer(all.numberOfChannels,length,rate);
       for(let c=0;c<all.numberOfChannels;c++)part.copyToChannel(all.getChannelData(c).subarray(first,first+length),c);
@@ -2782,7 +2975,7 @@ async function introAudio(file){
   const mode=$('iso').value, key=[file.name,file.size,mode].join('|');
   if(isolated.has(key))return isolated.get(key);
   const work=(async()=>{
-    const buf=await new OfflineAudioContext(2,1,48000).decodeAudioData(await file.arrayBuffer());
+    const buf=await soundOf(file);
     if(mode==='off')return buf;
     const channels=[...Array(buf.numberOfChannels).keys()].map(c=>buf.getChannelData(c));
     const mono=channels[0].map((_,i)=>channels.reduce((a,d)=>a+d[i],0)/channels.length);
@@ -2822,18 +3015,30 @@ const shift=by=>{
 };
 $('earlier').onclick=()=>shift(-.2);
 $('later').onclick=()=>shift(.2);
+let lastPaint='';
+if(apple){
+  const stage=document.createElement('div');stage.id='stage';$('pc').before(stage);stage.append(pv,$('pc'));
+}
 (function paint(){
   requestAnimationFrame(paint);
   if($('page-intro').hidden||!pv.videoWidth)return;
   if(!pv.paused&&pv.currentTime>=trimB)pv.pause();
   if(!pv.paused)$('seek').value=pv.currentTime;
-  record();drawTrack();drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
-  const c=$('pc'), x=c.getContext('2d'), sc=Math.max(c.width/pv.videoWidth,c.height/pv.videoHeight);
+  record();drawTrack();if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
+  const c=$('pc'), x=c.getContext('2d');
+  const line=$('caps').checked&&captions.find(l=>pv.currentTime>=l.a&&pv.currentTime<l.b);
   x.setTransform(1,0,0,1,0,0);
-  x.drawImage(pv,(c.width-pv.videoWidth*sc)/2,(c.height-pv.videoHeight*sc)/2,pv.videoWidth*sc,pv.videoHeight*sc);
+  if(apple){
+    const look=$('capstyle').value;
+    const sign=JSON.stringify([line&&(editing===line?$('edittext').value:line.text),look,$('upper').checked,$('color').value,capPos,!!(grab&&grab.moved),document.fonts.status]);
+    if(sign===lastPaint)return;lastPaint=sign;
+    c.style.mixBlendMode=look==='invert'?'difference':'normal';
+    x.clearRect(0,0,c.width,c.height);
+  }else{
+    const sc=Math.max(c.width/pv.videoWidth,c.height/pv.videoHeight);
+    x.drawImage(pv,(c.width-pv.videoWidth*sc)/2,(c.height-pv.videoHeight*sc)/2,pv.videoWidth*sc,pv.videoHeight*sc);
+  }
   box=null;
-  if(!$('caps').checked)return;
-  const line=captions.find(l=>pv.currentTime>=l.a&&pv.currentTime<l.b);
   if(line){shown=line;x.setTransform(.5,0,0,.5,0,0);box=caption(editing===line?$('edittext').value||' ':line.text,fontName(),x,{width:1920,height:1080})}
   if(grab&&grab.moved)guides(x,c.width,c.height);
 })();
@@ -2845,7 +3050,10 @@ function seek(v,time){
 }
 async function load(v,url){
   if(v.src===url)return;
-  const done=wait(v,'loadeddata');v.src=url;await done;
+  // an iPad only loads the pictures once a video has been started, so start it muted and stop it again
+  v.playsInline=true;
+  const done=wait(v,apple?'loadedmetadata':'loadeddata');v.src=url;v.load();await done;
+  if(apple&&v.muted){await Promise.race([v.play().catch(()=>{}),new Promise(r=>setTimeout(r,1500))]);v.pause()}
 }
 async function pick(Encoder,list){
   for(const [name,config] of list)
@@ -2855,7 +3063,7 @@ async function pick(Encoder,list){
 
 // the stretches of the intro where someone is talking, in seconds from its start
 async function talking(file,length){
-  const all=await new OfflineAudioContext(2,1,48000).decodeAudioData(await file.arrayBuffer());
+  const all=await soundOf(file);
   const first=Math.floor(trimA*48000), part=all.getChannelData(0).slice(first,first+Math.ceil(length*48000));
   // judge from the voice on its own, or from plain loudness if that can't load
   const d=await speechOnly(part).catch(()=>part), loud=[];
@@ -3107,14 +3315,15 @@ $('make').onclick=async()=>{
   pv.pause();
   const files=[...picked], song=$('song').files[0];
   if(!files.length||!song){$('msg').textContent='Add at least one clip and a song first.';return}
-  if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent='Use the latest Chrome or Edge to export.';return}
+  if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
   cv.hidden=false;$('make').disabled=true;$('stop').hidden=false;stopFlag=false;$('out').textContent='';
   const urls=files.map(f=>URL.createObjectURL(f)), first=introFile, introUrl=first&&URL.createObjectURL(first);
-  let venc,aenc,frames_in=null;
+  let venc,aenc,frames_in=null,awake=null;
+  navigator.wakeLock?.request('screen').then(l=>awake=l).catch(()=>{});
   try{
-    const FPS=+$('rate').value, rate=48000, decoder=new OfflineAudioContext(2,1,rate);
+    const FPS=+$('rate').value, rate=48000;
     $('msg').textContent='Finding the beats…';
-    const buf=await decoder.decodeAudioData(await song.arrayBuffer());
+    const buf=await soundOf(song);
     const from=Math.min(autoStart(),buf.duration-1);
     const total=Math.max(1,Math.min(marks.end||buf.duration,buf.duration)-from);
     const beats=findBeats(buf).filter(b=>b.t>=from&&b.t<from+total);
@@ -3182,7 +3391,7 @@ $('make').onclick=async()=>{
     const big=$('res').value==='4k';
     cv.width=big?3840:1920;cv.height=big?2160:1080;
     const scale=cv.width/1920;
-    const size={width:cv.width,height:cv.height,bitrate:(big?60e6:25e6)*(FPS>30?1.4:1),framerate:FPS};
+    const size={width:cv.width,height:cv.height,bitrate:(apple?(big?32e6:14e6):(big?60e6:25e6))*(FPS>30?1.4:1),framerate:FPS};
     const vc=await pick(VideoEncoder,[['avc',{codec:big&&FPS>30?'avc1.640034':'avc1.640033',...size}],['vp9',{codec:'vp09.00.51.08',...size}]]);
     const audio={sampleRate:rate,numberOfChannels:2,bitrate:192000};
     const au=await pick(AudioEncoder,[['aac',{codec:'mp4a.40.2',...audio}],['opus',{codec:'opus',...audio}]]);
@@ -3267,6 +3476,10 @@ $('make').onclick=async()=>{
           g.filter=$('bw').checked?'grayscale(1) contrast(1.2)':'contrast(1.08) saturate(1.15)';
           g.drawImage(picture,(cv.width-w)/2+(Math.random()-.5)*k,(cv.height-h)/2+(Math.random()-.5)*k,w,h);
           g.filter='none';
+          // Safari has no picture filters, so black and white is painted on
+          if($('bw').checked&&!('filter' in CanvasRenderingContext2D.prototype)){
+            g.globalCompositeOperation='saturation';g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);g.globalCompositeOperation='source-over';
+          }
         }
         if(hit!==undefined){g.fillStyle=`rgba(255,255,255,${.7*(1-Math.max(0,t-hit)/.12)})`;g.fillRect(0,0,cv.width,cv.height)}
         if(line)caption(line.text,font,g,cv);
@@ -3287,11 +3500,11 @@ $('make').onclick=async()=>{
       a.download='my-edit.mp4';a.textContent='Download video';
       const watch=Object.assign(document.createElement('video'),{src:a.href,controls:true,playsInline:true});
       watch.style.cssText='display:block;width:100%;margin:8px 0 12px;border-radius:8px';
-      $('out').append(watch,a);cv.hidden=true;
+      $('out').append(watch,a);shareButton($('out'),muxer.target.buffer,'my-edit.mp4');cv.hidden=true;
       $('msg').textContent='Done. Watch it below, then download it if you’re happy.'+capNote+dropNote;
     }
   }catch(e){$('msg').textContent='That didn’t work: '+e.message}
-  frames_in?.close();
+  frames_in?.close();awake?.release().catch(()=>{});
   [venc,aenc].forEach(c=>{if(c&&c.state!=='closed')c.close()});
   urls.forEach(u=>URL.revokeObjectURL(u));if(introUrl)URL.revokeObjectURL(introUrl);
   $('make').disabled=false;$('stop').hidden=true;
