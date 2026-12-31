@@ -2237,8 +2237,8 @@ function group(words,size){
   });
   return out;
 }
-let capPos={x:.5,y:.85}, custom=false;
-try{capPos=JSON.parse(localStorage.getItem('capPos'))||capPos}catch(e){}
+let capPos={x:.5,y:.5}, custom=false;
+try{capPos=JSON.parse(localStorage.getItem('textPos'))||capPos}catch(e){}
 const fontName=()=>(custom?'MyFont,':'')+'Rubik, "Arial Rounded MT Bold", Arial, sans-serif';
 const loadFont=()=>Promise.all(['600 96px Rubik','600 96px Oswald','800 96px Unbounded'].map(f=>document.fonts.load(f))).catch(()=>{});
 loadFont();
@@ -2247,6 +2247,28 @@ loadFont();
 function capHeight(g,font,weight){
   g.save();g.font=`${weight} 100px ${font}`;g.textBaseline='alphabetic';g.letterSpacing='0px';
   const tall=g.measureText('H').actualBoundingBoxAscent;g.restore();return tall;
+}
+function fits(text){
+  const style=$('capstyle').value, g=$('pc').getContext('2d');
+  const font=style==='invert'?'Oswald, "Arial Narrow", Impact, sans-serif':style==='sxven'?'Unbounded, "Arial Black", sans-serif':fontName(), weight=style==='sxven'?800:600;
+  const size=style==='invert'?100:100*capHeight(g,'Oswald, "Arial Narrow", Impact, sans-serif',600)*.7/capHeight(g,font,weight);
+  g.save();g.font=`${weight} ${size}px ${font}`;g.letterSpacing=style==='invert'?'2px':'0px';
+  const wide=g.measureText(style==='box'&&!$('upper').checked?text:text.toUpperCase()).width*(style==='invert'?1.4:1);
+  g.restore();return wide<=1920*.92;
+}
+function tidy(){
+  const max=Math.min(2,+$('words').value||2);let changed=false;
+  captions=captions.flatMap(c=>{
+    const words=c.text.trim().split(/\s+/);
+    if(c===editing||words.length<2||(words.length<=max&&fits(c.text)))return [c];
+    const groups=[];
+    words.forEach(w=>{const last=groups[groups.length-1];if(last&&last.length<max&&fits(last.join(' ')+' '+w))last.push(w);else groups.push([w])});
+    changed=true;
+    // each new block gets its share of the time, by how long its words are
+    const texts=groups.map(x=>x.join(' ')), total=texts.join('').length;let at=c.a;
+    return texts.map(text=>{const a=at;at+=(c.b-c.a)*text.length/total;return {...c,text,a,b:at}});
+  });
+  if(changed){selected=null;listCaptions()}
 }
 const textStyles={
   box:{},
@@ -2280,7 +2302,7 @@ function caption(text,font,g,cv){
   let size=(look.invert?100:100*inverted/capHeight(g,font,weight))*k;const set=()=>g.font=`${weight} ${size}px ${font}`;
   g.save();if(look.invert)g.letterSpacing=2*k+'px';
   const sx=look.invert?1.4:1, sy=look.invert?.7:1;
-  set();while(g.measureText(text).width*sx>cv.width*.88&&size>24*k){size-=2*k;set()}
+  set();while(!/\s/.test(text.trim())&&g.measureText(text).width*sx>cv.width*.95&&size>24*k){size-=2*k;set()}
   const tw=g.measureText(text).width, w=(tw+size*.6)*sx, h=size*1.35*sy, x=cv.width*capPos.x, y=cv.height*capPos.y, mid=y+size*.04;
   g.textAlign='center';g.textBaseline='middle';
   if(look.sxven){
@@ -2781,7 +2803,7 @@ $('pc').onpointermove=e=>{
   const middle=v=>Math.abs(v-.5)<.018?.5:fit(v);
   capPos={x:middle(grab.at.x+dx),y:middle(grab.at.y+dy)};
 };
-$('pc').onpointerup=$('pc').onpointercancel=()=>{grab=null;try{localStorage.setItem('capPos',JSON.stringify(capPos))}catch(err){}};
+$('pc').onpointerup=$('pc').onpointercancel=()=>{grab=null;try{localStorage.setItem('textPos',JSON.stringify(capPos))}catch(err){}};
 $('pc').ondblclick=e=>{
   if(!onText(spot(e))||!shown)return;
   pv.pause();editing=shown;$('editrow').hidden=false;$('edittext').value=editing.text;$('edittext').focus();$('edittext').select();
@@ -3030,7 +3052,7 @@ if(apple){
   if($('page-intro').hidden||!pv.videoWidth)return;
   if(!pv.paused&&pv.currentTime>=trimB)pv.pause();
   if(!pv.paused)$('seek').value=pv.currentTime;
-  record();drawTrack();if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
+  tidy();record();drawTrack();if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
   const c=$('pc'), x=c.getContext('2d');
   const line=$('caps').checked&&captions.find(l=>pv.currentTime>=l.a&&pv.currentTime<l.b);
   x.setTransform(1,0,0,1,0,0);
@@ -3359,6 +3381,7 @@ $('make').onclick=async()=>{
     if(first&&$('caps').checked){
       if($('auto').disabled)$('msg').textContent='Finishing the captions…';
       await job;
+      tidy();
       lines=captions.filter(c=>c.text.trim());
     }
 
