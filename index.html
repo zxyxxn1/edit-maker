@@ -2337,8 +2337,10 @@ async function startEngine(){
 const convSay=text=>document.querySelectorAll('.convsay').forEach(p=>p.textContent=text);
 // Heavy videos (HEVC, 10-bit, bigger than the export) are remade as ordinary ones using the computer's video chip.
 // Returns null when the file is already easy to play, or can't be read this way.
+// iPads and iPhones play these heavy videos themselves, so they are used as they are
+const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 async function shrink(file,tall,say){
-  if(!window.VideoEncoder)return null;
+  if(!window.VideoEncoder||(apple&&await canPlay(file)))return null;
   const key=[file.name,file.size,file.lastModified].join('|');
   let decoder, encoder, frames=[];
   try{
@@ -2354,7 +2356,7 @@ async function shrink(file,tall,say){
     try{
       sound=await new OfflineAudioContext(2,1,48000).decodeAudioData(await file.arrayBuffer());
       au=await pick(AudioEncoder,[['aac',{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:192000}],['opus',{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:192000}]]);
-    }catch(e){console.warn('No sound to copy',e);sound=null}
+    }catch(e){console.warn('Could not copy the sound, so keeping the original',e);return null} // never hand back a silent copy
     const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',firstTimestampBehavior:'offset',
       video:{codec:vc.name,width,height},...(sound?{audio:{codec:au.name,sampleRate:48000,numberOfChannels:2}}:{})});
     let failed=null, wake=()=>{};
