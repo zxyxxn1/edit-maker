@@ -3650,8 +3650,8 @@ $('make').onclick=()=>makeEdit(0);
 // each further attempt asks less of the device's video encoder
 async function makeEdit(attempt){
   pv.pause();
-  const files=[...picked], song=$('song').files[0];
-  if(!files.length||!song){$('msg').textContent='Add at least one clip and a song first.';return}
+  const files=[...picked], song=songBuf?songFile:null; // the saved song counts too, not just one picked just now
+  if(!files.length||!song){$('msg').textContent=!files.length?'Add your clips first.':songFile?'Your song is still loading. Try again in a few seconds.':'Add your song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
   cv.hidden=false;$('make').disabled=true;$('stop').hidden=false;stopFlag=false;$('out').textContent='';
   const urls=files.map(f=>URL.createObjectURL(f)), first=introFile, introUrl=first&&URL.createObjectURL(first);
