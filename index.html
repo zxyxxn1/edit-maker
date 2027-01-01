@@ -73,16 +73,33 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 #clipster h1{font-size:clamp(48px,13vw,110px);margin:0;color:#fff;letter-spacing:2px}
 #clipster h1::before{display:none}
 #clipster p{margin:0;font-size:20px;color:#aaa}
-#clipster button{font-size:20px;padding:16px 36px;margin-top:18px}
+#menu,#spare{display:flex;flex-direction:column;align-items:center;gap:18px;width:min(620px,100%)}
+#menu[hidden],#spare[hidden]{display:none}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%;margin-top:18px}
+.tiles button{min-height:130px;margin:0;font-size:26px;font-weight:700}
+.tiles small{display:block;font-size:14px;font-weight:400;color:#999;margin-top:6px}
+#spareback,#tomenu{font-size:16px}
+#tomenu{margin:0 14px 0 0}
 </style>
 </head>
 <body>
 <div id="clipster">
-<h1>Clipster</h1>
-<p>Your clips. Your beat.</p>
-<button id="enter" class="main">Open Studio 7</button>
+<div id="menu">
+<h1>Studio 7</h1>
+<div class="tiles">
+<button id="enter" class="main">Clipster</button>
+<button data-spare="Page 2">Page 2<small>Empty for now</small></button>
+<button data-spare="Page 3">Page 3<small>Empty for now</small></button>
+<button data-spare="Page 4">Page 4<small>Empty for now</small></button>
 </div>
-<header><h1>Studio 7</h1></header>
+</div>
+<div id="spare" hidden>
+<h1 id="sparename"></h1>
+<p>This page is empty. Tell Claude what to put on it.</p>
+<button id="spareback">← Studio 7</button>
+</div>
+</div>
+<header><button id="tomenu">← Studio 7</button><h1>Clipster</h1></header>
 <main>
 <div id="home">
 <div class="cards">
@@ -3845,17 +3862,21 @@ async function makeEdit(attempt){
 }
 $('stop').onclick=()=>stopFlag=true;
 
-$('enter').onclick=()=>{$('clipster').hidden=true;drawOverlay()};
+$('enter').onclick=()=>{used=true;$('clipster').hidden=true;drawOverlay()};
+$('tomenu').onclick=()=>{pv.pause();$('player').pause();$('clipster').hidden=false};
+document.querySelectorAll('[data-spare]').forEach(b=>b.onclick=()=>{$('sparename').textContent=b.dataset.spare;$('menu').hidden=true;$('spare').hidden=false});
+$('spareback').onclick=()=>{$('spare').hidden=true;$('menu').hidden=false};
 // a home screen app holds on to old copies, so ask whether there is a newer one and load it
+let used=false;
 async function freshen(){
-  if($('clipster').hidden)return; // only from the start page, so no work is ever lost
+  if(used)return;
   try{
     const r=await fetch(location.pathname+'?check='+Date.now(),{method:'HEAD',cache:'no-store'});
     const newest=Date.parse(r.headers.get('last-modified'));
     if(!(newest-Date.parse(document.lastModified)>2000)||sessionStorage.getItem('freshened')===String(newest))return;
     sessionStorage.setItem('freshened',String(newest));
     await fetch(location.href,{cache:'reload'});
-    if(!$('clipster').hidden)location.reload();
+    if(!used)location.reload();
   }catch(e){console.warn('Could not check for a newer copy',e)}
 }
 freshen();
