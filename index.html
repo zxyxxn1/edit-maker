@@ -169,7 +169,7 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 <p class="convsay" aria-live="polite"></p>
 <ol id="count"></ol><button id="clear" hidden>Remove all</button></div>
 <div class="card"><h3>Find your character</h3>
-<div class="row"><button id="scan" class="main">Find faces in my clips</button> <button id="scanstop" hidden>Stop and use whole clips</button></div>
+<div class="row"><button id="split-shots" class="main">Quick: split into shots</button> <button id="scan">Find faces in my clips</button> <button id="scanstop" hidden>Stop and use whole clips</button></div>
 <p id="scansay" aria-live="polite">Add clips first, then press this.</p>
 <div id="faces" class="row"></div>
 <p id="shotsay"></p><div id="shots" class="row"></div></div>
@@ -3304,12 +3304,13 @@ const thumb=(source,x,y,w,h,width)=>{
   c.getContext('2d').drawImage(source,x,y,w,h,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8);
 };
 $('scanstop').onclick=()=>{clearScan();$('scansay').textContent='Stopped. Your whole clips will be used.';$('scanstop').hidden=true};
-$('scan').onclick=async()=>{
+$('scan').onclick=async e=>{
+  // quick: just cut the clips wherever the shot changes, without looking for faces
+  const quickOnly=e?.quick===true;
   if(!picked.length){$('scansay').textContent='Add clips first.';return}
   clearScan();const no=scanNo;$('scan').disabled=true;
   try{
-    $('scansay').textContent='Getting the face finder…';
-    await loadFaces();
+    if(!quickOnly){$('scansay').textContent='Getting the face finder…';await loadFaces()}
     const frame=document.createElement('canvas'), tiny=document.createElement('canvas');tiny.width=32;tiny.height=18;
     const small=tiny.getContext('2d',{willReadFrequently:true});
     const started=Date.now();$('scanstop').hidden=false;
@@ -3326,7 +3327,7 @@ $('scan').onclick=async()=>{
       else await open();
       frame.width=Math.min(960,wide);frame.height=Math.round(frame.width*high/wide);
       let before=null, seen=[], reused=0;
-      for(let t=.02;t<length;t+=.3){
+      for(let t=.02;t<length;t+=quickOnly?.2:.3){
         let picture=null;
         if(frames){
           try{picture=await soon(frames.at(t))}
@@ -3340,7 +3341,7 @@ $('scan').onclick=async()=>{
         let change=0;if(before)for(let i=0;i<now.length;i+=4)change+=Math.abs(now[i]-before[i])+Math.abs(now[i+1]-before[i+1])+Math.abs(now[i+2]-before[i+2]);
         const cut=!before||change/(32*18*3)>28;before=now;
         let found=seen;
-        if(cut||change/(32*18*3)>(apple?6:2.5)||reused>=(apple?3:2)){
+        if(!quickOnly&&(cut||change/(32*18*3)>(apple?6:2.5)||reused>=(apple?3:2))){
           const copy=document.createElement('canvas');copy.width=Math.min(apple?480:640,frame.width);copy.height=Math.round(copy.width*frame.height/frame.width);
           const x=copy.getContext('2d');x.filter='brightness(1.6) contrast(1.1)';x.drawImage(frame,0,0,copy.width,copy.height);
           const raw=await faceapi.detectAllFaces(copy,new faceapi.TinyFaceDetectorOptions({inputSize:apple?320:416,scoreThreshold:.35})).withFaceLandmarks().withFaceDescriptors();
@@ -3367,6 +3368,7 @@ $('scan').onclick=async()=>{
       }
       frames?.close();demuxed.delete([picked[f].name,picked[f].size,picked[f].lastModified].join('|'));
     }
+    if(quickOnly){splitShots();return}
     const list=[...people].sort((a,b)=>b.count-a.count).slice(0,12);
     $('faces').replaceChildren(...list.map(p=>{
       const b=document.createElement('button'), img=document.createElement('img');
@@ -3379,6 +3381,19 @@ $('scan').onclick=async()=>{
   }catch(e){console.error(e);$('scansay').textContent='Face search failed: '+e.message}
   finally{$('scan').disabled=false;$('scanstop').hidden=true}
 };
+// every shot between two scene changes becomes its own clip
+function splitShots(){
+  shots=[];let run=null;
+  const close=()=>{if(run&&run.b-run.a>=.35)shots.push(run);run=null};
+  samples.forEach(sample=>{
+    if(sample.cut)close();
+    if(!run)run={url:sample.url,file:sample.file,a:sample.t,image:sample.image};
+    run.b=Math.min(sample.duration-.02,sample.t+.05);
+  });
+  close();showShots();
+  $('scansay').textContent=shots.length?'Done. Tap any shot you don’t want to remove it.':'No shots long enough, so your whole clips will be used.';
+}
+$('split-shots').onclick=()=>$('scan').onclick({quick:true});
 // each scene with the character is a shot, and a zoom-in starts a new one
 function makeShots(){
   shots=[];let run=null;
@@ -3388,13 +3403,13 @@ function makeShots(){
     if(sample.cut||(run&&run.url!==sample.url))close();
     if(!face){if(run&&(sample.faces.length||sample.t-run.seen>.65))close();return}
     if(run&&run.b-run.a>=.5&&Math.max(face.box.width/run.size,run.size/face.box.width)>1.25)close();
-    if(!run)run={url:sample.url,a:Math.max(0,sample.t-(sample.cut?.02:.1)),size:face.box.width,image:sample.image};
+    if(!run)run={url:sample.url,file:sample.file,a:Math.max(0,sample.t-(sample.cut?.02:.1)),size:face.box.width,image:sample.image};
     run.seen=sample.t;run.b=Math.min(sample.duration-.02,sample.t+.15);
   });
   close();showShots();
 }
 function showShots(){
-  const chosen=people.some(p=>p.on);
+  const chosen=people.some(p=>p.on)||shots.length>0;
   $('shotsay').textContent=!chosen?'':shots.length?`${shots.length} shot${shots.length>1?'s':''} found. Each one is used as its own clip. Click one to remove it.`:'No shots long enough, so your whole clips will be used.';
   $('shots').replaceChildren(...shots.map((shot,i)=>{
     const b=document.createElement('button'), img=document.createElement('img');
