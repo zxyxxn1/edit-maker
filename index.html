@@ -214,7 +214,7 @@ header h1::before{display:none}
 </div>
 <div class="page" id="page-song" hidden>
 <div class="head"><button data-go="">← Back</button><h2>Song</h2></div>
-<div class="card"><label>Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songnow" aria-live="polite"></p><button id="othersong">Change song</button><p id="songerr"></p></div>
+<div class="card"><label id="songpick">Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songnow" aria-live="polite"></p><button id="othersong">Change song</button><p id="songerr"></p></div>
 <div id="switchbox" hidden class="card">
 <h3>Pick your beats</h3>
 <p>Swipe along the sound. Tap the circle under a beat to switch clips there: blue is on.</p>
@@ -2592,15 +2592,25 @@ const shelf=(mode,job)=>new Promise((ok,no)=>{
     t.oncomplete=()=>{open.result.close();ok(r.result)};t.onerror=t.onabort=()=>{open.result.close();no(t.error)};
   };
 });
-let songFile=null, ready=false, later, songNo=0;
+let songFile=null, songCopy=null, songNote='', ready=false, later, songNo=0;
 function remember(){
   if(!ready)return;
-  clearTimeout(later);later=setTimeout(()=>shelf('readwrite',s=>s.put({file:songFile,drop:dropAt,end:marks.end,cuts:cutList.map(c=>({t:c.t,on:c.on,mine:c.mine}))},'mine'))
-    .catch(e=>console.warn('Could not keep the song',e)),300);
+  clearTimeout(later);later=setTimeout(async()=>{
+    const no=songNo, file=songFile, keep={name:file.name,type:file.type,drop:dropAt,end:marks.end,cuts:cutList.map(c=>({t:c.t,on:c.on,mine:c.mine}))};
+    try{
+      const data=await(songCopy||=file.arrayBuffer());
+      if(no!==songNo)return;
+      await shelf('readwrite',s=>s.put({...keep,data},'mine'));
+      $('songnow').textContent='✓ '+file.name+' is saved. It will be here every time.'+songNote;
+    }catch(e){
+      console.warn('Could not keep the song',e);
+      $('songnow').textContent='Using '+file.name+', but this device could not save it.';$('songpick').hidden=false;
+    }
+  },300);
 }
 $('song').onchange=()=>{const file=$('song').files[0];if(file)useSong(file)};
 async function useSong(file,saved){
-  const no=++songNo;ready=false;clearTimeout(later);songFile=file;songBuf=null;dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
+  const no=++songNo;ready=false;clearTimeout(later);songFile=file;songCopy=null;songNote='';$('songpick').hidden=true;songBuf=null;dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
   $('songnow').textContent='Loading your song…';
   const ac=new AudioContext();
   try{
@@ -2614,12 +2624,15 @@ async function useSong(file,saved){
       const shift=findVuitton(b);
       if(shift!==null){useVuitton(shift);note=' Recognised: the drop and beats are already set.'}
     }
+    songNote=note;$('songnow').textContent='Using '+file.name+'.';
     ready=true;songSummary();
-    $('songnow').textContent='Using '+file.name+'. It’s kept on this device for next time.'+note;
-  }catch(e){console.error(e);$('songnow').textContent='';$('songerr').textContent='This file’s sound can’t be read. Try an MP3.'}
+  }catch(e){console.error(e);$('songnow').textContent='';$('songerr').textContent='This file’s sound can’t be read. Try an MP3.';$('songpick').hidden=false}
   ac.close();
 }
-shelf('readonly',s=>s.get('mine')).then(saved=>{if(saved?.file&&!songNo)useSong(saved.file,saved)}).catch(e=>console.warn(e));
+shelf('readonly',s=>s.get('mine')).then(saved=>{
+  if(songNo||!(saved?.data||saved?.file))return;
+  useSong(saved.data?new File([saved.data],saved.name,{type:saved.type}):saved.file,saved);
+}).catch(e=>console.warn(e));
 function setMark(which,t){
   t=Math.max(0,Math.min(songLen,t));
   if(which==='end')marks.end=Math.max(t,(dropAt??0)+1);
@@ -2639,6 +2652,7 @@ $('wave').onpointermove=e=>{
 $('wave').onpointerup=$('wave').onpointercancel=()=>dragging=null;
 $('player').ontimeupdate=$('player').onseeked=drawWave;
 (function follow(){requestAnimationFrame(follow);if(!$('player').paused)drawWave();lightUp()})();
+navigator.storage?.persist?.().catch(()=>{});
 $('othersong').onclick=()=>{$('song').value='';$('song').click()};
 $('mark').onclick=()=>setMark('drop',$('player').currentTime);
 $('mend').onclick=()=>setMark('end',$('player').currentTime);
