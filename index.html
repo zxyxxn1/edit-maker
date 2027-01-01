@@ -4412,12 +4412,11 @@ const capTools={
     const c={text:'',...capRoom(capNow)};words.blocks.push(c);capSel=c;drawBlocks();capGo(c.a+.01);openPanel();$('captext').focus();
   },
   split(){
-    const c=capSel, w=c.text.trim().split(/\s+/);
-    if(w.length<2)return capSay('This caption is only one word, so it can’t be split.');
+    const c=capSel; // both halves keep all the words
     if(c.b-c.a<LEAST*2)return capSay('This caption is too short to split.');
     // at the line if it is well inside the caption, otherwise halfway
-    const t=capNow-c.a>=LEAST&&c.b-capNow>=LEAST?capNow:(c.a+c.b)/2, n=Math.max(1,Math.min(w.length-1,Math.round(w.length*(t-c.a)/(c.b-c.a))));
-    words.blocks.push({text:w.slice(n).join(' '),a:t,b:c.b});c.text=w.slice(0,n).join(' ');c.b=t;
+    const t=capNow-c.a>=LEAST&&c.b-capNow>=LEAST?capNow:(c.a+c.b)/2;
+    words.blocks.push({text:c.text,a:t,b:c.b});c.b=t;
     capGo(Math.min(capNow,t-.01));
   },
   edit(){openPanel();$('captext').focus()},
