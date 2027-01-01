@@ -12,6 +12,13 @@
 :root{color-scheme:dark;--bg:#0e0e11;--panel:#18181d;--raise:#24242b;--ink:#f2f2f5;--soft:#9a9aa6;--line:#2f2f38;--hot:#13d3df;--on:#04181a}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.shot{display:flex;flex-direction:column;gap:6px;width:130px}
+.shot img{display:block;width:130px;border-radius:6px}
+.shot button{margin:0;padding:8px 4px;font-size:14px}
+#watchbox{position:fixed;inset:0;z-index:98;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:18px}
+#watchbox>div{width:min(900px,100%);text-align:center}
+#watchbox .row{justify-content:center}
+#watchvideo{width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;border-radius:10px}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,"Segoe UI",system-ui,sans-serif}
 header{padding:14px 24px;border-bottom:1px solid var(--line);background:var(--panel)}
 h1{font-size:16px;margin:0;font-weight:700}
@@ -256,6 +263,11 @@ header h1::before{display:none}
 </div>
 </div>
 </main>
+<div id="watchbox" hidden><div>
+<video id="watchvideo" muted playsinline></video>
+<p id="watchsay" aria-live="polite"></p>
+<div class="row"><button id="watchagain" class="main">▶ Watch again</button><button id="watchclose">Close</button></div>
+</div></div>
 <script>
 /* mp4-muxer 5.1.3, MIT licence, (c) Vanilagy */
 "use strict";
@@ -3464,7 +3476,7 @@ function splitShots(){
     run.b=Math.min(sample.duration-.02,sample.t+.05);
   });
   close();showShots();
-  $('scansay').textContent=shots.length?'Done. Tap any shot you don’t want to remove it.':'No shots long enough, so your whole clips will be used.';
+  $('scansay').textContent=shots.length?'Done. Use the buttons under each shot to watch it or switch it off.':'No shots long enough, so your whole clips will be used.';
 }
 $('split-shots').onclick=()=>$('scan').onclick({quick:true});
 // each scene with the character is a shot, and a zoom-in starts a new one
@@ -3482,14 +3494,49 @@ function makeShots(){
   close();showShots();
 }
 function showShots(){
-  const chosen=people.some(p=>p.on)||shots.length>0;
-  $('shotsay').textContent=!chosen?'':shots.length?`${shots.length} shot${shots.length>1?'s':''} found. Each one is used as its own clip. Click one to remove it.`:'No shots long enough, so your whole clips will be used.';
+  const chosen=people.some(p=>p.on)||shots.length>0, on=shots.filter(x=>!x.off).length;
+  $('shotsay').textContent=!chosen?'':!shots.length?'No shots long enough, so your whole clips will be used.':
+    on?`${on} of ${shots.length} shots will be used. Each one is its own clip.`:'No shots switched on, so your whole clips will be used.';
   $('shots').replaceChildren(...shots.map((shot,i)=>{
-    const b=document.createElement('button'), img=document.createElement('img');
-    img.src=shot.image;img.alt='Remove shot '+(i+1);img.style.cssText='display:block;width:120px;border-radius:4px';
-    b.style.padding='3px';b.append(img);b.onclick=()=>{shots.splice(i,1);showShots()};return b;
+    const box=document.createElement('div'), img=document.createElement('img'), use=document.createElement('button'), watch=document.createElement('button');
+    box.className='shot';img.src=shot.image;img.alt='Shot '+(i+1);img.style.opacity=shot.off?.3:1;
+    use.textContent=shot.off?'Not using':'✓ Using';use.className=shot.off?'':'main';use.setAttribute('aria-pressed',!shot.off);
+    use.onclick=()=>{shot.off=!shot.off;showShots()};
+    watch.textContent='▶ Watch';watch.onclick=()=>watchShot(shot);
+    box.append(img,use,watch);return box;
   }));
 }
+// how long this shot is on screen in the edit: its place in the order decides which gap between switches it fills
+function shotTime(shot){
+  if(dropAt===null)return {length:1,say:'Add your song to see the exact length.'};
+  if(shot.off)return {length:1,say:'This shot is switched off, so it won’t be in your edit.'};
+  const points=[dropAt,...switches().filter(c=>c.shown).map(c=>c.t),marks.end], turn=shots.filter(x=>!x.off).indexOf(shot);
+  if(turn>=points.length-1)return {length:1,say:'The song ends before this shot’s turn, so it won’t be in your edit.'};
+  const length=points[turn+1]-points[turn];
+  return {length,say:`This is the ${length.toFixed(1)} seconds that will be in your edit.`};
+}
+let watching=0;
+async function watchShot(shot){
+  const no=++watching, v=$('watchvideo'), {length,say}=shotTime(shot);
+  $('watchbox').hidden=false;$('watchsay').textContent=say;$('watchagain').onclick=()=>watchShot(shot);
+  v.pause();
+  if(v.file!==shot.file){URL.revokeObjectURL(v.src);v.file=shot.file;v.removeAttribute('src');v.next=URL.createObjectURL(shot.file)}
+  try{
+    v.muted=true;
+    if(v.next){await load(v,v.next);v.next=''}
+    await seek(v,shot.a);
+    if(no!==watching)return;
+    // a short shot plays a bit slower, just as it does in the edit
+    const pace=Math.min(1,(shot.b-shot.a)/length), stop=shot.a+length*pace;
+    v.playbackRate=Math.max(.1,pace);await v.play();
+    (function step(){
+      if(no!==watching||v.paused)return;
+      if(v.currentTime>=stop-.02){v.pause();return}
+      requestAnimationFrame(step);
+    })();
+  }catch(e){console.warn(e);$('watchsay').textContent='This bit couldn’t be played here. It can still be used in your edit.';v.file=null}
+}
+$('watchclose').onclick=()=>{watching++;$('watchvideo').pause();$('watchbox').hidden=true};
 
 // Reading a clip's frames in order is far quicker than jumping to each one.
 let boxReady;
@@ -3821,8 +3868,9 @@ async function makeEdit(attempt){
         if(isIntro)await open(introUrl);
         else if(!black&&!(first&&t<begin)){
           const length=cuts[i+1]-cuts[i];
-          if(shots.length){
-            const shot=shots[turn++%shots.length];
+          const kept=shots.filter(x=>!x.off);
+          if(kept.length){
+            const shot=kept[turn++%kept.length];
             await open(urls[picked.indexOf(shot.file)]);
             // a short shot plays a bit slower, so it never runs into the next scene
             offset=shot.a;pace=Math.min(1,(shot.b-shot.a)/length);
