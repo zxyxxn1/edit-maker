@@ -2579,7 +2579,10 @@ function findVuitton(buf){
   return exact/rate-VUITTON.from;
 }
 function useVuitton(shift){
-  dropAt=VUITTON.drop+shift;marks={start:0,end:Math.min(songLen,VUITTON.end+shift)};cutList=[];
+  dropAt=VUITTON.drop+shift;
+  if(Math.abs(dropAt-55.87)<.4)dropAt=55.6; // the long recording: its drop is set by hand
+  // the end and every beat keep the same distance from the drop
+  marks={start:0,end:Math.min(songLen,dropAt+VUITTON.end-VUITTON.drop)};cutList=[];
   // every beat is listed; the ones on the clap are switched on
   for(let n=1,t;(t=dropAt+n*VUITTON.beat)<marks.end-.1;n++)cutList.push({t,on:n%2===1});
 }
