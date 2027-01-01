@@ -3885,9 +3885,11 @@ async function makeEdit(attempt){
       a.download='my-edit.mp4';a.textContent='Download video';
       const watch=Object.assign(document.createElement('video'),{src:a.href,controls:true,playsInline:true});
       watch.style.cssText='display:block;width:100%;margin:8px 0 12px;border-radius:8px';
-      $('out').append(watch,a);shareButton($('out'),muxer.target.buffer,'my-edit.mp4');cv.hidden=true;
+      $('out').append(watch);shareButton($('out'),muxer.target.buffer,'my-edit.mp4');cv.hidden=true;
+      const shares=!!$('out').querySelector('.share');
+      if(!shares)$('out').append(a); // only where there is no share button, so the edit can still be saved
       if(attempt>1)capNote+=' Your device needed lighter settings, so this one is 1080p at 30 fps.';
-      $('msg').textContent='Done. Watch it below, then download it if you’re happy.'+capNote+dropNote;
+      $('msg').textContent=`Done. Watch it below, then ${shares?'save or share it':'download it'} if you’re happy.`+capNote+dropNote;
     }
   }catch(e){
     console.error(e);
