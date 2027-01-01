@@ -2639,8 +2639,9 @@ function workerMain(){
       core.FS.writeFile('in',new Uint8Array(await file.arrayBuffer()));
       core.reset();
       if(e.data.audio){
-        core.exec('-i','in','-vn','-ac','2','-ar','48000','a.wav');
-        const sound=core.FS.readFile('a.wav');core.FS.unlink('in');core.FS.unlink('a.wav');
+        const name=e.data.aac?'a.aac':'a.wav';
+        core.exec('-i','in','-vn','-ac','2','-ar','48000',...(e.data.aac?['-c:a','aac','-b:a','192k']:[]),name);
+        const sound=core.FS.readFile(name);core.FS.unlink('in');core.FS.unlink(name);
         return postMessage({out:sound},[sound.buffer]);
       }
       core.exec(...(length?['-ss',String(start),'-t',String(length)]:[]),'-i','in','-map','0:v:0','-map','0:a:0?','-vf',`scale='min(${width},iw)':-2`,'-c:v','libx264','-preset','ultrafast','-g','24','-crf','16','-pix_fmt','yuv420p','-c:a','aac','-b:a','256k','out.mp4');
@@ -3575,17 +3576,43 @@ $('wmsave').onclick=saveMark;
 $('wmback').onclick=()=>{wm=freshMark();showOverlay();keepOverlay()};
 $('wmgone').onclick=()=>{wm=null;try{localStorage.removeItem('overlay')}catch(e){}drawOverlay()};
 
-$('make').onclick=async()=>{
+// the sound track made by the converter, for when the device's own sound encoder gives up
+async function converterSound(sound,muxer){
+  const n=sound.length, wav=new DataView(new ArrayBuffer(44+n*4)), word=(at,t)=>[...t].forEach((c,i)=>wav.setUint8(at+i,c.charCodeAt(0)));
+  word(0,'RIFF');wav.setUint32(4,36+n*4,true);word(8,'WAVEfmt ');wav.setUint32(16,16,true);wav.setUint16(20,1,true);wav.setUint16(22,2,true);
+  wav.setUint32(24,48000,true);wav.setUint32(28,192000,true);wav.setUint16(32,4,true);wav.setUint16(34,16,true);word(36,'data');wav.setUint32(40,n*4,true);
+  const both=[sound.getChannelData(0),sound.getChannelData(1)];
+  for(let i=0;i<n;i++)for(let c=0;c<2;c++)wav.setInt16(44+i*4+c*2,Math.max(-1,Math.min(1,both[c][i]))*32767,true);
+  engine||=await startEngine();
+  const out=(await ask(engine,{file:new File([wav],'mix.wav'),audio:true,aac:true})).out;
+  // cut it into its pieces; the first one is silent warm-up and is left out
+  let count=0;
+  for(let at=0;at+7<out.length;){
+    const size=((out[at+3]&3)<<11)|(out[at+4]<<3)|(out[at+5]>>5), head=out[at+1]&1?7:9;
+    if(size<=head)break;
+    if(count)muxer.addAudioChunkRaw(out.subarray(at+head,at+size),'key',Math.round((count-1)*1024/48000*1e6),Math.round(1024/48000*1e6),
+      count===1?{decoderConfig:{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,description:new Uint8Array([0x11,0x90])}}:undefined);
+    count++;at+=size;
+  }
+  if(count<2)throw new Error('The sound couldn’t be saved.');
+}
+// set once the device's own sound encoder has given up
+let soundByHand=false;
+$('make').onclick=()=>makeEdit(0);
+// each further attempt asks less of the device's video encoder
+async function makeEdit(attempt){
   pv.pause();
   const files=[...picked], song=$('song').files[0];
   if(!files.length||!song){$('msg').textContent='Add at least one clip and a song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
   cv.hidden=false;$('make').disabled=true;$('stop').hidden=false;stopFlag=false;$('out').textContent='';
   const urls=files.map(f=>URL.createObjectURL(f)), first=introFile, introUrl=first&&URL.createObjectURL(first);
-  let venc,aenc,frames_in=null,awake=null;
+  let venc,aenc,frames_in=null,awake=null,again=false,leftApp=false;
+  const watchLeave=()=>{if(document.hidden)leftApp=true};
+  document.addEventListener('visibilitychange',watchLeave);
   navigator.wakeLock?.request('screen').then(l=>awake=l).catch(()=>{});
   try{
-    const FPS=+$('rate').value, rate=48000;
+    const FPS=attempt>1?Math.min(30,+$('rate').value):+$('rate').value, rate=48000;
     $('msg').textContent='Finding the beats…';
     const buf=await soundOf(song);
     const from=Math.min(autoStart(),buf.duration-1);
@@ -3658,27 +3685,39 @@ $('make').onclick=async()=>{
     music.start(0,from,total);
     const sound=await mix.startRendering();
 
-    const big=$('res').value==='4k';
+    const big=$('res').value==='4k'&&attempt===0;
     cv.width=big?3840:1920;cv.height=big?2160:1080;
     const scale=cv.width/1920;
     const size={width:cv.width,height:cv.height,bitrate:(apple?(big?32e6:14e6):(big?60e6:25e6))*(FPS>30?1.4:1),framerate:FPS};
-    const vc=await pick(VideoEncoder,[['avc',{codec:big&&FPS>30?'avc1.640034':'avc1.640033',...size}],['vp9',{codec:'vp09.00.51.08',...size}]]);
+    if(attempt){size.bitrate=attempt>1?8e6:10e6;size.latencyMode='realtime'}
+    const level=big&&FPS>30?'640034':attempt>1?'42002a':attempt?'4d002a':'640033';
+    const vc=await pick(VideoEncoder,[['avc',{codec:'avc1.'+level,...size}],['vp9',{codec:'vp09.00.51.08',...size}]]);
     const audio={sampleRate:rate,numberOfChannels:2,bitrate:192000};
-    const au=await pick(AudioEncoder,[['aac',{codec:'mp4a.40.2',...audio}],['opus',{codec:'opus',...audio}]]);
+    const au=soundByHand?{name:'aac'}:await pick(AudioEncoder,[['aac',{codec:'mp4a.40.2',...audio}],['opus',{codec:'opus',...audio}]]);
     const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),fastStart:'in-memory',
       video:{codec:vc.name,width:cv.width,height:cv.height},
       audio:{codec:au.name,sampleRate:rate,numberOfChannels:2}});
     let failed=null;
-    venc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>failed=e});venc.configure(vc.config);
-    aenc=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>failed=e});aenc.configure(au.config);
-
-    const left=sound.getChannelData(0), right=sound.getChannelData(1);
-    for(let i=0;i<sound.length;i+=4800){
-      const len=Math.min(4800,sound.length-i), data=new Float32Array(len*2);
-      data.set(left.subarray(i,i+len));data.set(right.subarray(i,i+len),len);
-      const chunk=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:len,numberOfChannels:2,timestamp:Math.round(i/rate*1e6),data});
-      aenc.encode(chunk);chunk.close();
+    const broke=(part,e)=>Object.assign(new Error(`${part}: ${e.message}`),{encoder:part});
+    $('msg').textContent='Saving the sound…';
+    // the sound goes first, on its own, so a fault there is known at once
+    if(soundByHand)await converterSound(sound,muxer);
+    else{
+      try{
+        aenc=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>failed=broke('sound',e)});aenc.configure(au.config);
+        const left=sound.getChannelData(0), right=sound.getChannelData(1);
+        for(let i=0;i<sound.length;i+=4800){
+          const len=Math.min(4800,sound.length-i), data=new Float32Array(len*2);
+          data.set(left.subarray(i,i+len));data.set(right.subarray(i,i+len),len);
+          const chunk=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:len,numberOfChannels:2,timestamp:Math.round(i/rate*1e6),data});
+          aenc.encode(chunk);chunk.close();
+          while(aenc.encodeQueueSize>20&&!failed)await new Promise(r=>setTimeout(r,5));
+        }
+        await aenc.flush();
+        if(failed)throw failed;
+      }catch(e){throw failed||broke('sound',e)}
     }
+    venc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>failed=broke('video',e)});venc.configure(vc.config);
 
     // one player per clip, so each is only opened once
     const players=new Map(), used=new Map();
@@ -3756,13 +3795,18 @@ $('make').onclick=async()=>{
         watermark(g,cv);
       }
       const frame=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});
-      venc.encode(frame,{keyFrame:f%Math.round(FPS*2)===0});frame.close();
+      try{
+        venc.encode(frame,{keyFrame:f%Math.round(FPS*2)===0});
+        // on a second try, let the encoder catch right up every couple of seconds
+        if(attempt&&f%(FPS*2)===FPS*2-1)await venc.flush();
+      }catch(e){throw failed||broke('video',e)}
+      finally{frame.close()}
       while(venc.encodeQueueSize>8&&!failed)await new Promise(r=>{venc.addEventListener('dequeue',r,{once:true});setTimeout(r,50)});
       if(f%15===0)$('msg').textContent=`Making your edit… ${Math.round(f/frames*100)}%`;
     }
     if(stopFlag)$('msg').textContent='Stopped.';
     else{
-      await venc.flush();await aenc.flush();
+      try{await venc.flush()}catch(e){throw failed||broke('video',e)}
       if(failed)throw failed;
       muxer.finalize();
       const a=document.createElement('a');
@@ -3771,14 +3815,23 @@ $('make').onclick=async()=>{
       const watch=Object.assign(document.createElement('video'),{src:a.href,controls:true,playsInline:true});
       watch.style.cssText='display:block;width:100%;margin:8px 0 12px;border-radius:8px';
       $('out').append(watch,a);shareButton($('out'),muxer.target.buffer,'my-edit.mp4');cv.hidden=true;
+      if(attempt>1)capNote+=' Your device needed lighter settings, so this one is 1080p at 30 fps.';
       $('msg').textContent='Done. Watch it below, then download it if you’re happy.'+capNote+dropNote;
     }
-  }catch(e){$('msg').textContent='That didn’t work: '+e.message}
+  }catch(e){
+    console.error(e);
+    if(e.encoder==='sound'&&!soundByHand){soundByHand=true;again=attempt}
+    else if((e.encoder==='video'||/encod/i.test(e.message))&&attempt<2&&!stopFlag)again=attempt+1;
+    $('msg').textContent=again!==false?'The encoder stopped, so I’m trying again with gentler settings…':
+      'That didn’t work: '+e.message+(leftApp?' The app was left or the screen locked while it was working, so keep it open and try again.':'');
+  }
+  document.removeEventListener('visibilitychange',watchLeave);
   frames_in?.close();awake?.release().catch(()=>{});
   [venc,aenc].forEach(c=>{if(c&&c.state!=='closed')c.close()});
   urls.forEach(u=>URL.revokeObjectURL(u));if(introUrl)URL.revokeObjectURL(introUrl);
   $('make').disabled=false;$('stop').hidden=true;
-};
+  if(again!==false)setTimeout(()=>makeEdit(again),1500);
+}
 $('stop').onclick=()=>stopFlag=true;
 
 function go(k){
