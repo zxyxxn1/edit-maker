@@ -12,6 +12,16 @@
 :root{color-scheme:dark;--bg:#0e0e11;--panel:#18181d;--raise:#24242b;--ink:#f2f2f5;--soft:#9a9aa6;--line:#2f2f38;--hot:#13d3df;--on:#04181a}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+#songcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-top:16px}
+.song{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.song.on{border-color:var(--hot)}
+.song .open{display:block;width:100%;margin:0;padding:0;border:0;background:none;color:var(--ink);text-align:left}
+.song .cover{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1;border-radius:10px;background:#24242b center/cover;font-size:64px;color:#55555f}
+.song .title{display:block;font-size:18px;font-weight:700;margin:10px 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song small{color:var(--soft);font-weight:400}
+.song input{width:100%;box-sizing:border-box;font-size:18px;margin-top:8px}
+.song .tools{display:flex;gap:6px;margin-top:10px}
+.song .tools button{flex:1;margin:0;padding:9px 2px;font-size:14px}
 #capstage{position:relative;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
 #capstage>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;max-height:none;border-radius:0;margin:0;background:none}
 #capstage video{visibility:hidden}
@@ -23,11 +33,17 @@
 #caproll::-webkit-scrollbar{display:none}
 #capstrip{position:relative;height:124px;margin:0 50%}
 #capshots>div{position:absolute;top:0;height:52px;background:#2f2f38 center/cover;border-right:2px solid var(--panel);box-sizing:border-box}
-#capblocks>div{position:absolute;top:62px;height:60px;box-sizing:border-box;background:#d9782b;color:#fff;border-right:2px solid var(--panel);border-radius:6px;overflow:hidden;white-space:nowrap;font-weight:600;font-size:15px;line-height:60px;padding:0 8px;cursor:pointer;user-select:none;-webkit-user-select:none}
-#capblocks>.on{outline:3px solid #fff;outline-offset:-3px;padding:0 28px}
-#capblocks i{position:absolute;top:0;bottom:0;width:22px;background:#fff;touch-action:none;cursor:ew-resize}
-#capblocks i::after{content:"";position:absolute;left:10px;top:20px;width:3px;height:20px;background:#999}
-#capline{position:absolute;left:50%;top:0;width:3px;height:144px;margin-left:-1px;background:#fff;border-radius:2px;pointer-events:none}
+.blk{position:absolute;box-sizing:border-box;background:#d4772c;background-clip:padding-box;border-right:3px solid transparent;border-radius:5px;color:#fbe9d8;font-weight:600;cursor:pointer;user-select:none;-webkit-user-select:none}
+.blk span{display:block;height:100%;overflow:hidden;white-space:nowrap;padding-left:10px;font-size:16px;pointer-events:none}
+.blk.on{z-index:3;border-right:0;border-radius:0;color:#fff;box-shadow:0 -3px 0 #fff,0 3px 0 #fff}
+.blk i{display:none;position:absolute;top:-3px;bottom:-3px;width:26px;background:#fff;touch-action:none;cursor:ew-resize}
+.blk.on i{display:block}
+.blk i[data-side=start]{right:100%;border-radius:5px 0 0 5px}
+.blk i[data-side=end]{left:100%;border-radius:0 5px 5px 0}
+.blk i::after{content:"";position:absolute;left:11px;top:calc(50% - 10px);width:4px;height:20px;background:#c4c4c8}
+#capblocks .blk{top:64px;height:58px;line-height:58px}
+#track .blk{top:84px;height:56px;line-height:56px;touch-action:none}
+#capline{position:absolute;left:50%;top:0;width:3px;height:144px;margin-left:-1px;background:#fff;border-radius:2px;pointer-events:none;z-index:4}
 #captools{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
 #captools button{margin:0;padding:10px 2px;font-size:14px}
 #captools b{display:block;font-size:22px;line-height:28px}
@@ -82,15 +98,13 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 #stage #pc{position:relative;background:transparent}
 #note{width:min(420px,100%)}
 #clock{font-variant-numeric:tabular-nums;color:var(--soft)}
-#trackwrap{overflow-x:auto;background:#121216;border:1px solid var(--line);border-radius:8px;padding:0 0 4px}
-#track{position:relative;height:172px;touch-action:none;user-select:none}
+#trackwrap{overflow-x:auto;background:#121216;border:1px solid var(--line);border-radius:8px;padding:0 28px 4px}
+#track{position:relative;height:188px;touch-action:none;user-select:none}
 #ruler{position:absolute;left:0;right:0;top:0;height:22px;border-bottom:1px solid var(--line);cursor:pointer}
 #ruler span{position:absolute;top:2px;font-size:10px;color:var(--soft);border-left:1px solid var(--line);padding-left:3px;height:18px}
 #film,#aud{position:absolute;left:0;width:100%;border-radius:0;cursor:pointer}
-#film{top:76px;height:52px}
-#aud{top:132px;height:36px;background:#0b2b30}
-.blk{position:absolute;top:28px;height:42px;overflow:hidden;white-space:nowrap;font-size:12px;line-height:42px;padding:0 14px;background:#c96a2b;color:#fff;border-radius:6px;border-left:7px solid #ffb27a;border-right:7px solid #ffb27a;cursor:grab}
-.blk.on{outline:2px solid #fff;outline-offset:-2px}
+#film{top:25px;height:52px}
+#aud{top:148px;height:36px;background:#0b2b30}
 #head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ff3b4a;z-index:5;pointer-events:none}
 #head::before{content:"";position:absolute;left:-6px;top:0;width:14px;height:14px;background:#ff3b4a;border-radius:3px 3px 7px 7px}
 #head.snap{background:#ffe14d;box-shadow:0 0 6px #ffe14d}
@@ -241,7 +255,13 @@ header h1::before{display:none}
 </div>
 <div class="page" id="page-song" hidden>
 <div class="head"><button id="songback">← Back</button><h2 id="songtitle">Song</h2></div>
-<div id="songmenu" class="cards"><button id="open-caps">Captions<small>The lyrics after the drop</small></button><button id="open-beats">Beats<small>Your song and where clips switch</small></button></div>
+<div id="songlist">
+<button id="newsong" class="main">+ Add a new song</button>
+<p id="listsay" aria-live="polite"></p>
+<div id="songcards"></div>
+<input type="file" id="songpicture" accept="image/*" hidden>
+</div>
+<div id="songmenu" class="cards" hidden><button id="open-caps">Captions<small>The lyrics after the drop</small></button><button id="open-beats">Beats<small>Your song and where clips switch</small></button></div>
 <div id="capview" hidden>
 <div id="capstage"><video muted playsinline></video><video muted playsinline></video><canvas id="lyricview" width="1280" height="720"></canvas></div>
 <div id="capbar"><span id="capclock"></span><button id="lyricplay" aria-label="Play">▶</button><span></span></div>
@@ -262,7 +282,7 @@ header h1::before{display:none}
 <p id="lyricsay" aria-live="polite"></p>
 </div>
 <div id="beatsview" hidden>
-<div class="card"><label id="songpick">Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songnow" aria-live="polite"></p><button id="othersong">Change song</button><p id="songerr"></p></div>
+<div class="card"><label id="songpick">Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songnow" aria-live="polite"></p><button id="othersong">My songs</button><p id="songerr"></p></div>
 <div id="switchbox" hidden class="card">
 <h3>Pick your beats</h3>
 <p>Swipe along the sound. Tap the circle under a beat to switch clips there: blue is on.</p>
@@ -2659,50 +2679,135 @@ const shelf=(mode,job)=>new Promise((ok,no)=>{
     t.oncomplete=()=>{open.result.close();ok(r.result)};t.onerror=t.onabort=()=>{open.result.close();no(t.error)};
   };
 });
-let songFile=null, songCopy=null, songNote='', ready=false, later, songNo=0;
+let songFile=null, ready=false, later, songNo=0, cur=null;
+const songInfo=()=>Object.assign(cur,{drop:dropAt,end:marks.end,cuts:cutList.map(c=>({t:c.t,on:c.on,mine:c.mine})),words,vol:{duck:$('duck').value,songvol:$('songvol').value,clipvol:$('clipvol').value}});
 function remember(){
-  if(!ready)return;
-  clearTimeout(later);later=setTimeout(async()=>{
-    const no=songNo, file=songFile, keep={name:file.name,type:file.type,drop:dropAt,end:marks.end,cuts:cutList.map(c=>({t:c.t,on:c.on,mine:c.mine}))};
-    try{
-      const data=await(songCopy||=file.arrayBuffer());
-      if(no!==songNo)return;
-      await shelf('readwrite',s=>s.put({...keep,data},'mine'));
-      $('songnow').textContent='✓ '+file.name+' is saved. It will be here every time.'+songNote;
-    }catch(e){
-      console.warn('Could not keep the song',e);
-      $('songnow').textContent='Using '+file.name+', but this device could not save it.';$('songpick').hidden=false;
-    }
-  },300);
+  if(!ready||!cur)return;
+  clearTimeout(later);later=setTimeout(saveSong,300);
 }
-$('song').onchange=()=>{const file=$('song').files[0];if(file)useSong(file)};
-async function useSong(file,saved){
-  const no=++songNo;ready=false;clearTimeout(later);songFile=file;songCopy=null;songNote='';$('songpick').hidden=true;songBuf=null;dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
-  $('songnow').textContent='Loading your song…';
-  const ac=new AudioContext();
+// saves straight away
+async function saveSong(){
+  clearTimeout(later);later=null;
+  if(!ready||!cur)return;
+  const song=cur, {data:waiting,...rest}=songInfo(), rec=structuredClone(rest);
   try{
-    const b=await soundOf(file), d=b.getChannelData(0), step=Math.floor(d.length/900);
-    for(let x=0;x<900;x++){let m=0;for(let i=x*step;i<(x+1)*step;i+=16)m=Math.max(m,Math.abs(d[i]));peaks.push(m)}
-    songBuf=b;songLen=b.duration;cutList=findBeats(b).map(x=>({t:x.t}));marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;
-    if(no!==songNo)return;
-    let note='';
-    if(saved){
-      const move=Math.abs(saved.drop-55.6)<.05?56.9-saved.drop:0;
-      dropAt=saved.drop===null?null:saved.drop+move;marks.end=Math.min(songLen,saved.end+move);cutList=saved.cuts.map(c=>({...c,t:c.t+move}));
-    }
-    else{
-      const shift=findVuitton(b);
-      if(shift!==null){useVuitton(shift);note=' Recognised: the drop and beats are already set.'}
-    }
-    songNote=note;$('songnow').textContent='Using '+file.name+'.';
-    ready=true;songSummary();
-  }catch(e){console.error(e);$('songnow').textContent='';$('songerr').textContent='This file’s sound can’t be read. Try an MP3.';$('songpick').hidden=false}
-  ac.close();
+    if(song.data){
+      const data=await song.data;
+      await shelf('readwrite',s=>{s.put(data,'d:'+rec.id);return s.put(rec,'s:'+rec.id)});
+      delete song.data;try{localStorage.removeItem('lyrics')}catch(e){}
+    }else await shelf('readwrite',s=>s.put(rec,'s:'+rec.id));
+    if(song===cur)$('songnow').textContent='✓ '+song.title+' is saved in My songs.';
+  }catch(e){
+    console.warn('Could not keep the song',e);
+    if(song===cur)$('songnow').textContent='Using '+song.title+', but this device could not save it. It may be out of space.';
+  }
 }
-shelf('readonly',s=>s.get('mine')).then(saved=>{
-  if(songNo||!(saved?.data||saved?.file))return;
-  useSong(saved.data?new File([saved.data],saved.name,{type:saved.type}):saved.file,saved);
-}).catch(e=>console.warn(e));
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&later)saveSong()});
+window.addEventListener('pagehide',()=>{if(later)saveSong()});
+$('song').onchange=()=>{const file=$('song').files[0];$('song').value='';if(file)addSong(file)};
+async function useSong(file,saved){
+  if(later)saveSong(); // the song being left
+  const no=++songNo;ready=false;cur=null;songFile=file;$('songpick').hidden=true;songBuf=null;dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
+  setWords(saved?.words||oldWords());
+  $('songnow').textContent='Loading your song…';
+  try{
+    const b=await soundOf(file);if(no!==songNo)return;
+    const d=b.getChannelData(0), step=Math.floor(d.length/900);
+    for(let x=0;x<900;x++){let m=0;for(let i=x*step;i<(x+1)*step;i+=16)m=Math.max(m,Math.abs(d[i]));peaks.push(m)}
+    songBuf=b;songLen=b.duration;cutList=findBeats(b).map(x=>({t:x.t}));marks={start:0,end:songLen};
+    URL.revokeObjectURL($('player').src);$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;
+    const shift=saved?.title?null:findVuitton(b), plain=file.name.replace(/\.[^.]+$/,'');
+    if(saved){
+      dropAt=saved.drop;marks.end=Math.min(songLen,saved.end);cutList=saved.cuts.map(c=>({...c}));
+      for(const k in saved.vol)$(k).value=saved.vol[k];
+      quietSay();cur=saved;cur.title||=shift===null?plain:'Vintage Vuitton';
+    }else{
+      if(shift!==null)useVuitton(shift);
+      cur={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:shift===null?plain:'Vintage Vuitton',name:file.name,type:file.type,size:file.size,data:file.arrayBuffer()};
+      cur.data.catch(()=>{});
+    }
+    cur.used=Date.now();ready=true;songSummary();await saveSong();
+    if(!$('songlist').hidden)listSongs();
+    if(songAt==='caps')capOpen();
+  }catch(e){if(no!==songNo)return;console.error(e);$('songnow').textContent='';$('songerr').textContent='This file’s sound can’t be read. Try an MP3.';$('songpick').hidden=false}
+}
+// ---- my songs ----
+const allSongs=async()=>(await shelf('readonly',s=>s.getAll(IDBKeyRange.bound('s:','s:\uffff')))).sort((a,b)=>b.used-a.used);
+async function openSong(rec){
+  const data=await shelf('readonly',s=>s.get('d:'+rec.id));
+  if(!data)throw new Error('the sound of this song is missing');
+  return useSong(new File([data],rec.name,{type:rec.type}),rec);
+}
+async function addSong(file){
+  const same=(await allSongs().catch(()=>[])).find(r=>r.name===file.name&&r.size===file.size);
+  if(same){pickSong(same);return}
+  songView('beats');useSong(file);
+}
+async function pickSong(rec){
+  songView('menu',rec.title);
+  if(cur?.id===rec.id)return;
+  if(later)await saveSong();
+  ready=false; // nothing may be written to the song being left
+  try{await openSong(rec)}catch(e){console.error(e);ready=!!(cur&&songBuf);songView('list');$('listsay').textContent='That song couldn’t be opened: '+e.message}
+}
+// changes a name or picture, whether or not the song is the one in use
+async function changeSong(rec,change){
+  if(cur?.id===rec.id){Object.assign(cur,change);await saveSong()}
+  else await shelf('readwrite',s=>s.put({...rec,...change},'s:'+rec.id));
+  listSongs();
+}
+let pictureFor=null, listNo=0;
+async function listSongs(){
+  const no=++listNo;let list=[];
+  try{list=await allSongs()}catch(e){console.warn(e);$('listsay').textContent='This device couldn’t open your saved songs.';return}
+  if(no!==listNo)return;
+  $('listsay').textContent=list.length?'Tap a song to use it.':'Songs you add are saved here, with their beats and captions.';
+  $('songcards').replaceChildren(...list.map(rec=>{
+    const make=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el};
+    const box=make('div','song'+(cur?.id===rec.id?' on':'')), open=make('button','open'), cover=make('span','cover',rec.image?'':'♪'), title=make('span','title',rec.title);
+    if(rec.image)cover.style.backgroundImage=`url(${rec.image})`;
+    open.append(cover,title,make('small','',cur?.id===rec.id?'In use now':rec.drop===null?'Beat drop not set yet':`${rec.words?.blocks?.length||0} captions saved`));
+    open.onclick=()=>pickSong(rec);
+    const tools=make('div','tools'), name=make('button','','Name'), picture=make('button','','Picture'), bin=make('button','','Delete');
+    name.onclick=()=>{
+      const input=make('input','');input.value=rec.title;input.setAttribute('aria-label','Song name');tools.before(input);title.style.display='none';input.focus();input.select();
+      let done=false;const save=()=>{if(done)return;done=true;const t=input.value.trim();if(t&&t!==rec.title)changeSong(rec,{title:t});else listSongs()};
+      input.onkeydown=e=>{if(e.key==='Enter')save()};input.onblur=save;
+    };
+    picture.onclick=()=>{pictureFor=rec;$('songpicture').value='';$('songpicture').click()};
+    bin.onclick=async()=>{
+      if(bin.textContent==='Delete'){bin.textContent='Sure?';bin.style.color='#ff6b76';setTimeout(()=>{bin.textContent='Delete';bin.style.color=''},4000);return}
+      if(cur?.id===rec.id){clearTimeout(later);later=null;songNo++;ready=false;cur=null;songFile=null;songBuf=null;dropAt=null;cutList=[];songLen=0;showSwitches();$('dropbox').hidden=true;$('songnow').textContent='';$('songpick').hidden=false;setWords(oldWords())}
+      await shelf('readwrite',s=>{s.delete('d:'+rec.id);return s.delete('s:'+rec.id)});listSongs();
+    };
+    tools.append(name,picture,bin);box.append(open,tools);return box;
+  }));
+}
+$('songpicture').onchange=async()=>{
+  const f=$('songpicture').files[0], rec=pictureFor;if(!f||!rec)return;
+  const url=URL.createObjectURL(f), img=new Image();
+  try{
+    img.src=url;await img.decode();
+    const c=document.createElement('canvas'), side=Math.min(img.naturalWidth,img.naturalHeight);c.width=c.height=400;
+    c.getContext('2d').drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,0,0,400,400);
+    await changeSong(rec,{image:c.toDataURL('image/jpeg',.85)});
+  }catch(e){console.warn(e);$('listsay').textContent='That picture couldn’t be used. Try another one.'}
+  URL.revokeObjectURL(url);
+};
+$('newsong').onclick=()=>{$('song').value='';$('song').click()};
+['duck','songvol','clipvol'].forEach(k=>$(k).addEventListener('change',remember));
+// the song used last is ready straight away; the one song kept by older versions moves into the list first
+async function startSongs(){
+  const old=await shelf('readonly',s=>s.get('mine'));
+  if(old?.data||old?.file){
+    const data=old.data||await old.file.arrayBuffer(), name=old.name||old.file.name, move=old.drop!==null&&Math.abs(old.drop-55.6)<.05?56.9-old.drop:0;
+    const rec={id:'first',title:'',name,type:old.type||old.file?.type||'',size:data.byteLength,drop:old.drop===null?null:old.drop+move,end:old.end+move,cuts:old.cuts.map(c=>({...c,t:c.t+move})),words:structuredClone(words),used:Date.now()};
+    await shelf('readwrite',s=>{s.put(data,'d:first');s.put(rec,'s:first');return s.delete('mine')});
+    try{localStorage.removeItem('lyrics')}catch(e){}
+  }
+  const [last]=await allSongs();
+  if(last&&!songNo)await openSong(last);
+}
 function setMark(which,t){
   t=Math.max(0,Math.min(songLen,t));
   if(which==='end')marks.end=Math.max(t,(dropAt??0)+1);
@@ -2723,7 +2828,7 @@ $('wave').onpointerup=$('wave').onpointercancel=()=>dragging=null;
 $('player').ontimeupdate=$('player').onseeked=drawWave;
 (function follow(){requestAnimationFrame(follow);if(!$('player').paused)drawWave();lightUp()})();
 navigator.storage?.persist?.().catch(()=>{});
-$('othersong').onclick=()=>{$('song').value='';$('song').click()};
+$('othersong').onclick=()=>songView('list');
 $('mark').onclick=()=>setMark('drop',$('player').currentTime);
 $('mend').onclick=()=>setMark('end',$('player').currentTime);
 $('unmark').onclick=()=>{dropAt=null;marks={start:0,end:songLen};songSummary()};
@@ -3104,6 +3209,12 @@ const percent=t=>{const [lo,hi]=span();return (t-lo)/(hi-lo)*100};
 const place=(el,c)=>{el.style.left=percent(c.a)+'%';el.style.width=percent(c.b)-percent(c.a)+'%';el.title=c.text+' ('+c.a.toFixed(1)+'s to '+c.b.toFixed(1)+'s)'};
 const openEditor=c=>{pv.pause();editing=c;$('editrow').hidden=false;$('edittext').value=c.text;$('edittext').focus();$('edittext').select()};
 const select=c=>{selected=c;$('track').querySelectorAll('.blk').forEach(el=>el.classList.toggle('on',el.item===c))};
+// the words, and the white tabs that show when the box is chosen
+function blkFill(el,text){
+  const words=document.createElement('span');words.textContent=text;
+  el.replaceChildren(words,...['start','end'].map(side=>{const i=document.createElement('i');i.dataset.side=side;return i}));
+}
+const under=(e,el)=>document.elementsFromPoint(e.clientX,e.clientY).map(x=>x.closest('.blk')).find(x=>x&&x!==el);
 function drawTrack(){
   const sig=JSON.stringify([span(),captions.map(c=>[c.text,c.a,c.b])]);
   if(sliding||sig===drawn)return;drawn=sig;
@@ -3112,12 +3223,12 @@ function drawTrack(){
   $('ruler').replaceChildren(...marks);
   $('track').querySelectorAll('.blk').forEach(x=>x.remove());
   captions.forEach(c=>{
-    const el=document.createElement('div');el.className='blk'+(c===selected?' on':'');el.item=c;el.textContent=c.text;place(el,c);
+    const el=document.createElement('div');el.className='blk'+(c===selected?' on':'');el.item=c;blkFill(el,c.text);place(el,c);
     el.onpointerdown=e=>{
       e.stopPropagation();el.setPointerCapture(e.pointerId);select(c);
       const r=el.getBoundingClientRect(), edge=Math.min(14,r.width/3);
       const at=captions.indexOf(c), keep=o=>o&&{c:o,a:o.a,b:o.b};
-      sliding={prev:keep(captions[at-1]),next:keep(captions[at+1]),x:e.clientX,a:c.a,b:c.b,moved:false,part:e.clientX-r.left<edge?'start':r.right-e.clientX<edge?'end':'all'};
+      sliding={prev:keep(captions[at-1]),next:keep(captions[at+1]),x:e.clientX,a:c.a,b:c.b,moved:false,tab:!!e.target.dataset.side,part:e.target.dataset.side||(e.clientX-r.left<edge?'start':r.right-e.clientX<edge?'end':'all')};
     };
     el.onpointermove=e=>{
       if(!sliding)return;
@@ -3143,8 +3254,10 @@ function drawTrack(){
       $('track').querySelectorAll('.blk').forEach(x=>place(x,x.item));
       $('head').classList.toggle('snap',Math.abs(c.a-line)<.001||Math.abs(c.b-line)<.001);
     };
-    el.onpointerup=el.onpointercancel=()=>{
-      const tap=sliding&&!sliding.moved, again=el.dataset.tap&&Date.now()-el.dataset.tap<400;
+    el.onpointerup=el.onpointercancel=e=>{
+      const tap=sliding&&!sliding.moved, below=tap&&sliding.tab&&e.type==='pointerup'&&under(e,el);
+      if(below){sliding=null;select(below.item);return}
+      const again=el.dataset.tap&&Date.now()-el.dataset.tap<400;
       sliding=null;$('head').classList.remove('snap');
       if(tap&&again)return openEditor(c);
       if(tap)el.dataset.tap=Date.now();
@@ -4064,25 +4177,30 @@ function go(k){
   $('tomenu').style.visibility=k?'hidden':''; // inside a section there is only one back button
   ['intro','clips','song'].forEach(n=>$('page-'+n).hidden=n!==k);
   if(!k)drawOverlay();
-  if(k==='song')songView('');
+  if(k==='song')songView('list');
   if(k==='clips'&&shots.length)showShots(); // the beats may have changed
 }
 // ---- the song page: captions or beats ----
-function songView(v){
-  capStop();$('player').pause();
-  $('songmenu').hidden=!!v;$('capview').hidden=v!=='caps';$('beatsview').hidden=v!=='beats';
-  $('songtitle').textContent=v==='caps'?'Captions':v==='beats'?'Beats':'Song';
+let songAt='list';
+function songView(v,title){
+  capStop();$('player').pause();songAt=v;
+  $('songlist').hidden=v!=='list';$('songmenu').hidden=v!=='menu';$('capview').hidden=v!=='caps';$('beatsview').hidden=v!=='beats';
+  $('songtitle').textContent={list:'My songs',menu:title||cur?.title||'Song',caps:'Captions',beats:'Beats'}[v];
+  if(v==='list'){$('listsay').textContent='';listSongs()}
   if(v==='beats'&&songLen)songSummary();
   if(v==='caps')capOpen();
 }
 $('open-caps').onclick=()=>songView('caps');
 $('open-beats').onclick=()=>songView('beats');
-$('songback').onclick=()=>$('songmenu').hidden?songView(''):go('');
+$('songback').onclick=()=>songAt==='list'?go(''):songView(songAt==='menu'||!songFile?'list':'menu');
 
 // The words are typed in by the person and kept only on their device.
-let words={blocks:null,case:'none',pos:'mid',size:'66'};
-try{Object.assign(words,JSON.parse(localStorage.getItem('lyrics')))}catch(e){console.warn(e)}
-const keepWords=()=>{try{localStorage.setItem('lyrics',JSON.stringify(words))}catch(e){$('lyricsay').textContent='This device couldn’t save your captions.'}};
+let words={blocks:[],case:'none',pos:'mid',size:'66'};
+const keepWords=()=>remember();
+function setWords(w){
+  words=w;capNow=0;capSel=null;shownLine=null;
+  [['lyriccase','case'],['lyricpos','pos'],['lyricsize','size']].forEach(([id,key])=>$(id).value=words[key]);
+}
 // 4 or 5 words at a time, fewer only when they are long, and never a word on its own
 function splitWords(text){
   const w=text.replace(/["“”]/g,'').split(/\s+/).filter(Boolean), best=[0], from=[0];
@@ -4103,11 +4221,15 @@ function spread(list,span){
   const total=list.reduce((n,l)=>n+l.length+4,0);let sum=0;
   return list.map(text=>{const a=sum/total*span;sum+=text.length+4;return {text,a,b:sum/total*span}});
 }
-if(!words.blocks){
-  // captions made on the older page, with the timing that was tapped in
-  const list=(words.text||'').split('\n').map(l=>l.replace(/^[\s"“”]+|[\s"“”]+$/g,'')).filter(Boolean), t=words.times||[];
-  words.blocks=t.length&&t.length===list.length?list.map((text,i)=>({text,a:t[i],b:t[i+1]??Math.max(15.5,t[i]+.5)})):spread(list,15.5);
-  delete words.text;delete words.times;delete words.on;
+// a new song starts with no captions, apart from any typed in before songs had their own
+function oldWords(){
+  const w={blocks:null,case:'none',pos:'mid',size:'66'};
+  try{Object.assign(w,JSON.parse(localStorage.getItem('lyrics')))}catch(e){console.warn(e)}
+  if(!w.blocks){
+    const list=(w.text||'').split('\n').map(l=>l.replace(/^[\s"“”]+|[\s"“”]+$/g,'')).filter(Boolean), t=w.times||[];
+    w.blocks=t.length&&t.length===list.length?list.map((text,i)=>({text,a:t[i],b:t[i+1]??Math.max(15.5,t[i]+.5)})):spread(list,15.5);
+  }
+  delete w.text;delete w.times;delete w.on;return w;
 }
 const blockAt=t=>words.blocks.find(c=>t>=c.a&&t<c.b);
 // the words showing this long after the drop
@@ -4145,7 +4267,7 @@ function capPlan(){
 function capOpen(){
   const ok=dropAt!==null;
   $('capedit').hidden=$('capbar').hidden=!ok;$('cappanel').hidden=true;
-  if(!ok){$('cappaste').hidden=true;capSay('Add your song in Beats first.');return}
+  if(!ok){$('cappaste').hidden=true;capSay(songFile&&!songLen?'Your song is still loading. Go back and try again in a few seconds.':'Set the beat drop in Beats first.');return}
   capSegs=capPlan();capNow=Math.min(capNow,lyricSpan()-.01);decks.forEach(d=>{d.seg=-1});
   $('capshots').replaceChildren(...capSegs.map(s=>{
     const d=document.createElement('div');d.style.left=s.a*PPS+'px';d.style.width=(s.b-s.a)*PPS+'px';
@@ -4165,30 +4287,34 @@ function drawBlocks(){
   words.blocks.sort((x,y)=>x.a-y.a);
   $('cappaste').hidden=words.blocks.length>0;
   $('capblocks').replaceChildren(...words.blocks.map(c=>{
-    const d=document.createElement('div');d.textContent=c.text||'…';d.style.left=c.a*PPS+'px';d.style.width=(c.b-c.a)*PPS+'px';
+    const d=document.createElement('div');d.className='blk';blkFill(d,c.text||'…');d.style.left=c.a*PPS+'px';d.style.width=(c.b-c.a)*PPS+'px';
     d.onclick=()=>{if(capPlaying)capStop();capSel=c;capGo(Math.max(c.a+.01,Math.min(c.b-.01,capNow)));drawBlocks();if(!$('cappanel').hidden)openPanel()};
-    if(c===capSel){d.className='on';d.append(handle(c,d,'a'),handle(c,d,'b'))}
+    if(c===capSel){d.classList.add('on');handle(c,d,'a');handle(c,d,'b')}
     return d;
   }));
   ['split','edit','copy','remove'].forEach(k=>document.querySelector(`[data-cap=${k}]`).disabled=!capSel);
 }
 // dragging an edge changes when the caption starts or ends; a caption next to it gives way
 function handle(c,d,side){
-  const h=document.createElement('i');h.style[side==='a'?'left':'right']=0;
+  const h=d.querySelector(`[data-side=${side==='a'?'start':'end'}]`);
   h.onclick=e=>e.stopPropagation();
   h.onpointerdown=e=>{
     e.preventDefault();e.stopPropagation();if(capPlaying)capStop();h.setPointerCapture(e.pointerId);
     const i=words.blocks.indexOf(c), next=words.blocks[side==='a'?i-1:i+1], x0=e.clientX, t0=c[side], n0=next&&{a:next.a,b:next.b}, near=next&&[...$('capblocks').children][words.blocks.indexOf(next)];
+    let moved=false;
     h.onpointermove=m=>{
+      if(!moved&&Math.abs(m.clientX-x0)<3)return;moved=true;
       let t=t0+(m.clientX-x0)/PPS;
       if(side==='a'){t=Math.max(next?next.a+LEAST:0,Math.min(c.b-LEAST,t));c.a=t;if(next)next.b=Math.min(n0.b,t)}
       else{t=Math.min(next?next.b-LEAST:lyricSpan(),Math.max(c.a+LEAST,t));c.b=t;if(next)next.a=Math.max(n0.a,t)}
       for(const [el,k] of [[d,c],[near,next]])if(el){el.style.left=k.a*PPS+'px';el.style.width=(k.b-k.a)*PPS+'px'}
       capLine(capNow);
     };
-    h.onpointerup=h.onpointercancel=()=>{h.onpointermove=null;keepWords();if(capNow<c.a||capNow>=c.b)capGo(side==='a'?c.a+.01:c.b-.01)};
+    h.onpointerup=h.onpointercancel=u=>{
+      h.onpointermove=null;
+      if(!moved){if(u.type==='pointerup')under(u,d)?.onclick();return}
+      keepWords();if(capNow<c.a||capNow>=c.b)capGo(side==='a'?c.a+.01:c.b-.01)};
   };
-  return h;
 }
 function capLine(t){
   const line=lyricAt(t), sign=[line,words.case,words.pos,words.size].join('|');if(sign===shownLine)return;shownLine=sign;
@@ -4310,7 +4436,7 @@ document.querySelectorAll('[data-cap]').forEach(b=>b.onclick=()=>{
 $('captext').oninput=()=>{
   if(!capSel)return;
   capSel.text=$('captext').value;keepWords();capLine(capNow);
-  const el=$('capblocks').children[words.blocks.indexOf(capSel)];if(el)el.firstChild.data=capSel.text||'…';
+  const el=$('capblocks').children[words.blocks.indexOf(capSel)];if(el)el.firstChild.textContent=capSel.text||'…';
 };
 $('captext').onkeydown=e=>{if(e.key==='Enter')closePanel()};
 $('capdone').onclick=closePanel;
@@ -4320,7 +4446,7 @@ $('splitlyrics').onclick=()=>{
   capSel=words.blocks[0];drawBlocks();capGo(0);
 };
 [['lyriccase','case'],['lyricpos','pos'],['lyricsize','size']].forEach(([id,key])=>{
-  $(id).value=words[key];$(id).onchange=()=>{words[key]=$(id).value;keepWords();capLine(capNow)};
+  $(id).onchange=()=>{words[key]=$(id).value;keepWords();capLine(capNow)};
 });
 
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
@@ -4341,6 +4467,7 @@ document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
 ['intro','clips','song'].forEach(listCommands);
 const quietSay=()=>{$('quietsay').textContent=$('songvol').value+'%';$('clipsay').textContent=$('clipvol').value+'%'};
 $('songvol').oninput=$('clipvol').oninput=quietSay;quietSay();
+setWords(oldWords());startSongs().catch(e=>console.warn(e));
 </script>
 </body>
 </html>
