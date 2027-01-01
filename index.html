@@ -183,7 +183,7 @@ header h1::before{display:none}
   <label><input type="checkbox" id="caps" checked> Show captions</label>
   <label>Font <select id="capfont"><option>Hoefler Text</option><option>Georgia</option><option>Impact</option><option>Arial Black</option></select></label>
   <label>Colour <input type="color" id="color" value="#ffffff"></label>
-  <label>Style <select id="words"><option value="1">One word at a time</option><option value="2" selected>Two words at a time</option></select></label>
+  <label hidden>Style <select id="words"><option value="1" selected>One word at a time</option><option value="2">Two words at a time</option></select></label>
   <label><input type="checkbox" id="upper"> All capitals</label>
   <label>Upload a font file (if HoeflerTxt isn’t showing)<br><input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label>
   <p id="timing" hidden><button id="earlier">All text earlier</button> <button id="later">All text later</button></p>
@@ -2330,9 +2330,9 @@ function fits(text){
   g.restore();return wide<=1920*.92;
 }
 function tidy(){
-  const max=Math.min(2,+$('words').value||2);let changed=false;
+  let changed=false;
   captions=captions.flatMap(c=>{
-    const words=c.text.trim().split(/\s+/);
+    const words=c.text.trim().split(/\s+/), max=c.auto?1:2; // captions made from speech show one word at a time
     if(c===editing||words.length<2||(words.length<=max&&fits(c.text)))return [c];
     const groups=[];
     words.forEach(w=>{const last=groups[groups.length-1];if(last&&last.length<max&&fits(last.join(' ')+' '+w))last.push(w);else groups.push([w])});
@@ -2872,7 +2872,7 @@ $('auto').onclick=()=>{
     try{
       const found=await findWords(await soundOf(file));
       if(no!==introNo)return;
-      captions=captions.filter(c=>!c.auto).concat(group(found,+$('words').value).map(c=>({text:c.text,a:c.a,b:c.b,auto:true})));
+      captions=captions.filter(c=>!c.auto).concat(group(found,1).map(c=>({text:c.text,a:c.a,b:c.b,auto:true})));
       listCaptions();
       $('capsay').textContent=found.length?'Done. You can edit the captions below.':'No speech found.';
     }catch(e){if(no===introNo)$('capsay').textContent='Captions failed: '+e.message}
@@ -2993,7 +2993,7 @@ $('speak').onclick=()=>{
       const voice=await speechOnly(part.getChannelData(0)).catch(()=>null);
       if(no!==introNo)return;
       lead=+$('lead').value;
-      captions=timed(group(found,+$('words').value),part,voice,from,to,lead);
+      captions=timed(group(found,1),part,voice,from,to,lead).map(c=>({...c,auto:true}));
       $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;
       if(captions.length){pv.currentTime=captions[0].a+.01;$('seek').value=captions[0].a}
       say(captions.length?'Text: '+captions.map(c=>c.text).join(' ')+'. Double-click the text on the video to change it, or drag it to move it.':'No speech found in this part.');
