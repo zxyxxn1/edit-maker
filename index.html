@@ -3665,8 +3665,8 @@ async function converterSound(sound,muxer){
   }
   if(count<2)throw new Error('The sound couldn’t be saved.');
 }
-// set once the device's own sound encoder has given up
-let soundByHand=false;
+// iPad's own sound encoder can make videos that Photos plays silently, so there the sound is always made as plain AAC
+let soundByHand=apple;
 $('make').onclick=()=>makeEdit(0);
 // each further attempt asks less of the device's video encoder
 async function makeEdit(attempt){
