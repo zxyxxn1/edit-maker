@@ -213,7 +213,27 @@ header h1::before{display:none}
 <ul id="list-clips"></ul></details>
 </div>
 <div class="page" id="page-song" hidden>
-<div class="head"><button data-go="">← Back</button><h2>Song</h2></div>
+<div class="head"><button id="songback">← Back</button><h2 id="songtitle">Song</h2></div>
+<div id="songmenu" class="cards"><button id="open-caps">Captions<small>The lyrics after the drop</small></button><button id="open-beats">Beats<small>Your song and where clips switch</small></button></div>
+<div id="capview" hidden>
+<div class="card">
+<p>Paste the lyrics for after the drop, then press the button. You can fix any line afterwards: each line is one caption.</p>
+<textarea id="lyrics" rows="10" placeholder="Paste your lyrics here" style="width:100%;font:inherit;font-size:18px;padding:12px;border-radius:10px;background:#111114;color:#fff;border:1px solid var(--line)"></textarea>
+<div class="row"><button id="splitlyrics" class="main">Split into captions</button></div>
+<label><input type="checkbox" id="lyricson" checked> Put these captions on my edit</label>
+</div>
+<div class="card">
+<label>Letters<br><select id="lyriccase"><option value="none">As typed</option><option value="upper">ALL CAPITALS</option><option value="lower">all small</option></select></label>
+<label>Where<br><select id="lyricpos"><option value="mid">Middle</option><option value="low">Bottom</option></select></label>
+<label>Size (same for every caption)<br><select id="lyricsize"><option value="50">Small</option><option value="66" selected>Medium</option><option value="86">Large</option></select></label>
+</div>
+<div class="card">
+<canvas id="lyricview" width="960" height="540" style="width:100%;border-radius:10px;background:#000"></canvas>
+<div class="row"><button id="lyricplay" class="main">▶ Play from the drop</button><button id="lyrictap">Time them myself</button><button id="lyricnext" hidden>Next caption</button></div>
+<p id="lyricsay" aria-live="polite"></p>
+</div>
+</div>
+<div id="beatsview" hidden>
 <div class="card"><label id="songpick">Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songnow" aria-live="polite"></p><button id="othersong">Change song</button><p id="songerr"></p></div>
 <div id="switchbox" hidden class="card">
 <h3>Pick your beats</h3>
@@ -233,6 +253,7 @@ header h1::before{display:none}
 <div id="buttons-song"></div>
 <p><input id="cmd-song" placeholder="Write down an idea"> <button data-add="song">Add</button></p>
 <ul id="list-song"></ul></details>
+</div>
 </div>
 </main>
 <script>
@@ -3822,7 +3843,8 @@ async function makeEdit(attempt){
       const hit=$('flash').checked?hard.find(h=>t>=h-.017&&t<h+.12):undefined;
       const line=t<introEnd&&lines.find(l=>t+trimA>=l.a&&t+trimA<l.b);
       const k=$('shake').checked?punch*30*scale:0;
-      const sign=[seg,stamp,hit===undefined?'':t,line?line.text:'',k?t:''].join('|');
+      const lyric=dropAt!==null?lyricAt(from+t-dropAt):'';
+      const sign=[seg,stamp,hit===undefined?'':t,line?line.text:'',lyric,k?t:''].join('|');
       if(sign!==painted){
         painted=sign;
         g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height);
@@ -3840,6 +3862,7 @@ async function makeEdit(attempt){
         }
         if(hit!==undefined){g.fillStyle=`rgba(255,255,255,${.7*(1-Math.max(0,t-hit)/.12)})`;g.fillRect(0,0,cv.width,cv.height)}
         if(line)caption(line.text,font,g,cv);
+        drawLyric(g,cv,lyric);
         watermark(g,cv);
       }
       const frame=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});
@@ -3906,8 +3929,111 @@ function go(k){
   $('tomenu').style.visibility=k?'hidden':''; // inside a section there is only one back button
   ['intro','clips','song'].forEach(n=>$('page-'+n).hidden=n!==k);
   if(!k)drawOverlay();
-  if(k==='song'&&songLen)songSummary();
+  if(k==='song')songView('');
 }
+// ---- the song page: captions or beats ----
+function songView(v){
+  $('player').pause();tapping=0;$('lyricnext').hidden=true;
+  $('songmenu').hidden=!!v;$('capview').hidden=v!=='caps';$('beatsview').hidden=v!=='beats';
+  $('songtitle').textContent=v==='caps'?'Captions':v==='beats'?'Beats':'Song';
+  if(v==='beats'&&songLen)songSummary();
+  if(v==='caps')showLyric(0);
+}
+$('open-caps').onclick=()=>songView('caps');
+$('open-beats').onclick=()=>songView('beats');
+$('songback').onclick=()=>$('songmenu').hidden?songView(''):go('');
+
+// The words are typed in by the person and kept only on their device.
+let words={text:'',case:'none',pos:'mid',size:'66',on:true,times:[]}, tapping=0;
+try{Object.assign(words,JSON.parse(localStorage.getItem('lyrics')))}catch(e){console.warn(e)}
+const keepWords=()=>{try{localStorage.setItem('lyrics',JSON.stringify(words))}catch(e){$('lyricsay').textContent='This device couldn’t save your captions.'}};
+const lyricLines=()=>words.text.split('\n').map(l=>l.replace(/^[\s"“”]+|[\s"“”]+$/g,'')).filter(Boolean);
+// 4 or 5 words at a time, fewer only when they are long, and never a word on its own
+function splitWords(text){
+  const w=text.replace(/["“”]/g,'').split(/\s+/).filter(Boolean), best=[0], from=[0];
+  for(let i=1;i<=w.length;i++){
+    best[i]=Infinity;
+    for(let n=1;n<=Math.min(5,i);n++){
+      const len=w.slice(i-n,i).join(' ').length;
+      const cost=best[i-n]+[0,1000,8,3,0,0][n]+Math.max(0,len-24)*2;
+      if(cost<best[i]){best[i]=cost;from[i]=n}
+    }
+  }
+  const out=[];for(let i=w.length;i>0;i-=from[i])out.unshift(w.slice(i-from[i],i).join(' '));
+  return out;
+}
+// when each caption starts, in seconds after the drop: tapped in, or shared out by length
+function lyricStarts(list,span){
+  if(words.times.length===list.length)return words.times;
+  const total=list.reduce((a,l)=>a+l.length+4,0);let sum=0;
+  return list.map(l=>{const at=sum/total*span;sum+=l.length+4;return at});
+}
+const lyricSpan=()=>dropAt===null?15.5:marks.end-dropAt;
+// which caption is showing this long after the drop
+function lyricAt(after){
+  const list=lyricLines();if(!words.on||after<0||after>=lyricSpan()||!list.length)return '';
+  const starts=lyricStarts(list,lyricSpan());let i=0;while(i+1<list.length&&after>=starts[i+1])i++;
+  return list[i];
+}
+function drawLyric(g,cv,line){
+  if(!line)return;
+  if(words.case==='upper')line=line.toUpperCase();else if(words.case==='lower')line=line.toLowerCase();
+  const size=+words.size*cv.width/1920, rows=[''];
+  g.save();g.font=`600 ${size}px Helvetica, Arial, sans-serif`;g.textAlign='center';g.textBaseline='middle';
+  // a line too wide for the screen goes onto two rows, so the size never changes
+  for(const w of `“${line}”`.split(' ')){
+    const k=rows.length-1, next=rows[k]?rows[k]+' '+w:w;
+    if(rows[k]&&g.measureText(next).width>cv.width*.9)rows.push(w);else rows[k]=next;
+  }
+  g.fillStyle='#fff';g.shadowColor='rgba(0,0,0,.65)';g.shadowBlur=size*.18;g.shadowOffsetY=size*.04;
+  const mid=cv.height*(words.pos==='low'?.82:.5);
+  rows.forEach((r,k)=>g.fillText(r,cv.width/2,mid+(k-(rows.length-1)/2)*size*1.2));
+  g.restore();
+}
+function showLyric(i){
+  const c=$('lyricview'), g=c.getContext('2d');
+  g.fillStyle='#000';g.fillRect(0,0,c.width,c.height);drawLyric(g,c,lyricLines()[i]);
+}
+$('lyrics').value=words.text;$('lyriccase').value=words.case;$('lyricpos').value=words.pos;$('lyricsize').value=words.size;$('lyricson').checked=words.on;
+$('lyrics').oninput=()=>{words.text=$('lyrics').value;words.times=[];keepWords();showLyric(0)};
+$('splitlyrics').onclick=()=>{
+  if(!$('lyrics').value.trim()){$('lyricsay').textContent='Paste your lyrics in the box first.';return}
+  $('lyrics').value=splitWords($('lyrics').value).join('\n');$('lyrics').oninput();
+  $('lyricsay').textContent=lyricLines().length+' captions, saved on this device.';
+};
+[['lyriccase','case'],['lyricpos','pos'],['lyricsize','size']].forEach(([id,key])=>$(id).onchange=()=>{words[key]=$(id).value;keepWords();showLyric(0)});
+$('lyricson').onchange=()=>{words.on=$('lyricson').checked;keepWords();showLyric(0)};
+function playLyrics(){
+  if(dropAt===null){$('lyricsay').textContent='Add your song in Beats first.';return false}
+  if(!lyricLines().length){$('lyricsay').textContent='Paste your lyrics in the box first.';return false}
+  $('player').currentTime=dropAt;$('player').play();
+  (function step(){
+    if($('player').paused||$('capview').hidden){return}
+    const after=$('player').currentTime-dropAt;
+    if(after>=lyricSpan()){$('player').pause();return}
+    const c=$('lyricview'), g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,c.width,c.height);
+    drawLyric(g,c,tapping?lyricLines()[tapping-1]:lyricAt(Math.max(0,after)));
+    requestAnimationFrame(step);
+  })();
+  return true;
+}
+$('lyricplay').onclick=()=>{
+  tapping=0;$('lyricnext').hidden=true;
+  if(!$('player').paused){$('player').pause();return}
+  playLyrics();
+};
+$('lyrictap').onclick=()=>{
+  tapping=1;
+  if(!playLyrics()){tapping=0;return}
+  words.times=[];$('lyricnext').hidden=lyricLines().length<2;tapped=[0];
+  $('lyricsay').textContent='Press “Next caption” each time the next line starts.';
+};
+let tapped=[];
+$('lyricnext').onclick=()=>{
+  tapped.push($('player').currentTime-dropAt);tapping++;
+  if(tapped.length>=lyricLines().length){words.times=tapped.slice();keepWords();$('lyricnext').hidden=true;$('lyricsay').textContent='Timing saved.'}
+};
+
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 let commands={};
 try{commands=JSON.parse(localStorage.getItem('editCommands'))||{}}catch(e){}
