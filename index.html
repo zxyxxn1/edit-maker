@@ -3320,16 +3320,18 @@ if(apple){
   if(grab&&grab.moved)guides(x,c.width,c.height);
 })();
 
+// so that no single step can freeze the edit
+const within=(job,ms)=>Promise.race([job,new Promise((ok,no)=>setTimeout(()=>no(new Error('a step took too long')),ms))]);
 function seek(v,time){
   time=Math.max(0,Math.min(time,v.duration-.001));
   if(Math.abs(v.currentTime-time)<1e-4&&v.readyState>=2)return;
-  const done=wait(v,'seeked');v.currentTime=time;return done;
+  const done=wait(v,'seeked');v.currentTime=time;return within(done,6000).catch(e=>console.warn(e));
 }
 async function load(v,url){
   if(v.src===url)return;
   // an iPad only loads the pictures once a video has been started, so start it muted and stop it again
   v.playsInline=true;
-  const done=wait(v,apple?'loadedmetadata':'loadeddata');v.src=url;v.load();await done;
+  const done=wait(v,apple?'loadedmetadata':'loadeddata');v.src=url;v.load();await within(done,20000);
   if(apple&&v.muted){await Promise.race([v.play().catch(()=>{}),new Promise(r=>setTimeout(r,1500))]);v.pause()}
 }
 async function pick(Encoder,list){
@@ -3529,18 +3531,21 @@ function reader({config,chunks},start){
   const queue=[];let next=0, failed=null, wake=()=>{}, flushed=false;
   const us=start*1e6;
   chunks.forEach((c,i)=>{if(c.type==='key'&&c.timestamp<=us)next=i});
-  const decoder=new VideoDecoder({output:f=>{queue.push(f);wake()},error:e=>{failed=e;wake()}});
+  let heard=Date.now();
+  const decoder=new VideoDecoder({output:f=>{heard=Date.now();queue.push(f);wake()},error:e=>{failed=e;wake()}});
   decoder.configure(config);decoder.ondequeue=()=>wake();
   return {
     async at(time){
-      const want=time*1e6+1000;
+      const want=time*1e6+1000;heard=Date.now();
       for(;;){
         if(failed)throw failed;
+        if(document.hidden)heard=Date.now();
+        else if(Date.now()-heard>5000)throw new Error('the picture reader stopped');
         while(queue.length>1&&queue[1].timestamp<=want)queue.shift().close();
         if(queue.length>1||(flushed&&queue.length))return queue[0];
         if(next<chunks.length){
           if(decoder.decodeQueueSize<6){decoder.decode(new EncodedVideoChunk(chunks[next++]));continue}
-        }else if(!flushed){await decoder.flush();flushed=true;continue}
+        }else if(!flushed){await within(decoder.flush(),5000);flushed=true;continue}
         else throw new Error('no picture');
         await new Promise(r=>{wake=r;setTimeout(r,10)});
       }
@@ -3836,7 +3841,11 @@ async function makeEdit(attempt){
         const at=isIntro?Math.min(trimA+t,trimB-.001):offset+since*pace;
         if(frames_in){
           try{picture=await frames_in.at(at);stamp=picture.timestamp}
-          catch(e){console.warn('Using the slower reader',e);frames_in.close();frames_in=null}
+          catch(e){
+            console.warn('Starting the picture reader again',e);frames_in.close();frames_in=null;
+            try{frames_in=reader(await demux(fileFor(source)),at);picture=await frames_in.at(at);stamp=picture.timestamp}
+            catch(again){console.warn('Using the slower reader',again);frames_in?.close();frames_in=null;picture=null}
+          }
         }
         if(!picture){const grid=Math.min(FPS,30);await seek(v,(Math.floor(at*grid+.001)+.5)/grid);picture=v;stamp=v.currentTime}
       }
@@ -3872,8 +3881,11 @@ async function makeEdit(attempt){
         if(attempt&&f%(FPS*2)===FPS*2-1)await venc.flush();
       }catch(e){throw failed||broke('video',e)}
       finally{frame.close()}
-      while(venc.encodeQueueSize>8&&!failed)await new Promise(r=>{venc.addEventListener('dequeue',r,{once:true});setTimeout(r,50)});
-      if(f%15===0)$('msg').textContent=`Making your edit… ${Math.round(f/frames*100)}%`;
+      for(let since=Date.now();venc.encodeQueueSize>8&&!failed;){
+        await new Promise(r=>{venc.addEventListener('dequeue',r,{once:true});setTimeout(r,50)});
+        if(document.hidden)since=Date.now();else if(Date.now()-since>20000)throw broke('video',new Error('it stopped responding'));
+      }
+      if(f%15===0)$('msg').textContent=`Making your edit… ${Math.round(f/frames*100)}%. Stay on this screen until it’s done.`;
     }
     if(stopFlag)$('msg').textContent='Stopped.';
     else{
