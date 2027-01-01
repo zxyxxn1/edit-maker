@@ -207,8 +207,8 @@ header h1::before{display:none}
 <p class="convsay" aria-live="polite"></p>
 <ol id="count"></ol><button id="clear" hidden>Remove all</button></div>
 <div class="card"><h3>Find your character</h3>
-<div class="row"><button id="split-shots" class="main">Quick: split into shots</button> <button id="scan">Find faces in my clips</button> <button id="scanstop" hidden>Stop and use whole clips</button></div>
-<p id="scansay" aria-live="polite">Add clips first, then press this.</p>
+<div class="row"><button id="split-shots">Split into shots again</button> <button id="scan">Find faces in my clips</button> <button id="scanstop" hidden>Stop and use whole clips</button></div>
+<p id="scansay" aria-live="polite">Add clips and they’ll be split into shots for you.</p>
 <div id="faces" class="row"></div>
 <p id="shotsay"></p><div id="shots" class="row"></div></div>
 <div class="card" hidden><label>Switch clips<br><select id="when"><option value="mid">In the middle of the beat</option><option value="beat">On the beat</option></select></label>
@@ -2463,19 +2463,28 @@ function listClips(){
   $('count').replaceChildren(...picked.map((f,i)=>{
     const li=document.createElement('li'), x=document.createElement('button');
     li.textContent=f.name+' ';li.style.marginBottom='6px';x.textContent='✕';x.setAttribute('aria-label','Remove '+f.name);
-    x.onclick=()=>{picked.splice(i,1);listClips()};li.append(x);return li;
+    x.onclick=()=>dropClip(f);li.append(x);return li;
   }));
   $('clear').hidden=!picked.length;
   clearScan();
 }
 $('clips').onchange=async()=>{
-  const chosen=[...$('clips').files];$('clips').value='';
+  const chosen=[...$('clips').files];$('clips').value='';let added=false;
   for(const f of chosen){
     const ready=await playable(f);
-    if(ready&&!picked.some(p=>p.name===ready.name&&p.size===ready.size)){picked.push(ready);listClips()}
+    if(ready&&!picked.some(p=>p.name===ready.name&&p.size===ready.size)){picked.push(ready);listClips();added=true}
   }
+  if(added)runScan(true); // new clips are split into shots straight away
 };
-$('clear').onclick=()=>{picked=[];listClips()};
+$('clear').onclick=()=>{picked=[];offShots.clear();listClips()};
+// taking one clip out leaves the other clips' shots as they are
+function dropClip(f){
+  const busy=!!scanning, keep=[samples,shots].map(l=>l.filter(x=>x.file!==f)), was=people, say=$('scansay').textContent, faces=[...$('faces').children];
+  picked=picked.filter(p=>p!==f);listClips();
+  if(!picked.length)return;
+  if(busy){runScan(true);return}
+  [samples,shots]=keep;people=was;$('faces').replaceChildren(...faces);$('scansay').textContent=say;showShots();
+}
 
 let dropAt=null, peaks=[], songLen=0, marks={start:0,end:0}, dragging=null;
 const secs=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0');
@@ -3383,18 +3392,25 @@ function loadFaces(){
   })().catch(e=>{faceReady=null;throw e});
 }
 function clearScan(){
-  scanNo++;people=[];samples=[];shots=[];
+  scanNo++;people=[];samples=[];shots=[];$('scan').disabled=false;$('scanstop').hidden=true;
   $('faces').replaceChildren();$('shots').replaceChildren();$('shotsay').textContent='';
-  $('scansay').textContent=picked.length?'Press the button to find the faces.':'Add clips first, then press this.';
+  $('scansay').textContent=picked.length?'Your whole clips will be used.':'Add clips and they’ll be split into shots for you.';
 }
 const thumb=(source,x,y,w,h,width)=>{
   const c=document.createElement('canvas');c.width=width;c.height=Math.round(width*h/w);
   c.getContext('2d').drawImage(source,x,y,w,h,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8);
 };
 $('scanstop').onclick=()=>{clearScan();$('scansay').textContent='Stopped. Your whole clips will be used.';$('scanstop').hidden=true};
-$('scan').onclick=async e=>{
+// shots switched off stay off when more clips are added
+const offShots=new Set(), shotKey=x=>[x.file.name,x.file.size,x.a.toFixed(2)].join('|');
+let scanning=null;
+function runScan(quick){
+  const job=scanClips(quick).finally(()=>{if(scanning===job)scanning=null});
+  return scanning=job;
+}
+$('scan').onclick=()=>runScan(false);
+async function scanClips(quickOnly){
   // quick: just cut the clips wherever the shot changes, without looking for faces
-  const quickOnly=e?.quick===true;
   if(!picked.length){$('scansay').textContent='Add clips first.';return}
   clearScan();const no=scanNo;$('scan').disabled=true;
   try{
@@ -3405,6 +3421,7 @@ $('scan').onclick=async e=>{
     // never wait forever for a video that won't answer
     const soon=work=>Promise.race([work,new Promise((ok,no)=>setTimeout(()=>no(new Error('This clip wouldn’t open. Skip the face finder and your whole clips are used.')),15000))]);
     for(let f=0;f<picked.length;f++){
+      if(no!==scanNo)return;
       $('scansay').textContent=`Opening clip ${f+1} of ${picked.length}…`;
       const url=URL.createObjectURL(picked[f]), v=Object.assign(document.createElement('video'),{muted:true,preload:'auto'});
       // reading the frames in order is far quicker than jumping about the video
@@ -3456,6 +3473,7 @@ $('scan').onclick=async e=>{
       }
       frames?.close();demuxed.delete([picked[f].name,picked[f].size,picked[f].lastModified].join('|'));
     }
+    if(no!==scanNo)return;
     if(quickOnly){splitShots();return}
     const list=[...people].sort((a,b)=>b.count-a.count).slice(0,12);
     $('faces').replaceChildren(...list.map(p=>{
@@ -3466,9 +3484,9 @@ $('scan').onclick=async e=>{
       return b;
     }));
     $('scansay').textContent=list.length?'Click your character’s face. Pick more than one if they appear twice.':'No faces found. Your whole clips will be used.';
-  }catch(e){console.error(e);$('scansay').textContent='Face search failed: '+e.message}
-  finally{$('scan').disabled=false;$('scanstop').hidden=true}
-};
+  }catch(e){console.error(e);if(no===scanNo)$('scansay').textContent=(quickOnly?'Couldn’t split your clips: ':'Face search failed: ')+e.message}
+  finally{if(no===scanNo){$('scan').disabled=false;$('scanstop').hidden=true}}
+}
 // every shot between two scene changes becomes its own clip
 function splitShots(){
   shots=[];let run=null;
@@ -3478,10 +3496,10 @@ function splitShots(){
     if(!run)run={url:sample.url,file:sample.file,a:sample.t,image:sample.image};
     run.b=samples[i+1]?.url===sample.url?Math.min(sample.duration-.02,sample.t+.05):sample.duration-.02;
   });
-  close();showShots();
+  close();shots.forEach(x=>x.off=offShots.has(shotKey(x)));showShots();
   $('scansay').textContent=shots.length?'Done. Use the buttons under each shot to watch it or switch it off.':'No shots long enough, so your whole clips will be used.';
 }
-$('split-shots').onclick=()=>$('scan').onclick({quick:true});
+$('split-shots').onclick=()=>runScan(true);
 // each scene with the character is a shot, and a zoom-in starts a new one
 function makeShots(){
   shots=[];let run=null;
@@ -3512,7 +3530,7 @@ function showShots(){
     const box=document.createElement('div'), img=document.createElement('img'), use=document.createElement('button'), watch=document.createElement('button');
     box.className='shot';img.src=shot.image;img.alt='Shot '+(i+1);img.style.opacity=shot.off?.3:1;
     use.textContent=shot.off?'Not using':'✓ Using';use.className=shot.off?'':'main';use.setAttribute('aria-pressed',!shot.off);
-    use.onclick=()=>{shot.off=!shot.off;showShots()};
+    use.onclick=()=>{shot.off=!shot.off;offShots[shot.off?'add':'delete'](shotKey(shot));showShots()};
     watch.textContent='▶ Watch';watch.onclick=()=>watchShot(shot);
     box.append(img,use,watch);return box;
   }));
@@ -3735,6 +3753,11 @@ $('make').onclick=()=>makeEdit(0);
 // each further attempt asks less of the device's video encoder
 async function makeEdit(attempt){
   pv.pause();
+  if(scanning){
+    $('make').disabled=true;$('msg').textContent='Finishing splitting your clips first…';
+    while(scanning)await scanning;
+    $('make').disabled=false;
+  }
   const files=[...picked], song=songBuf?songFile:null; // the saved song counts too, not just one picked just now
   if(!files.length||!song){$('msg').textContent=!files.length?'Add your clips first.':songFile?'Your song is still loading. Try again in a few seconds.':'Add your song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
