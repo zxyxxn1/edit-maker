@@ -2614,7 +2614,7 @@ function findVuitton(buf){
 }
 function useVuitton(shift){
   dropAt=VUITTON.drop+shift;
-  if(Math.abs(dropAt-55.87)<.4)dropAt=55.6; // the long recording: its drop is set by hand
+  if(Math.abs(dropAt-55.87)<.4)dropAt=56.9; // the long recording: its drop is set by hand
   // the end and every beat keep the same distance from the drop
   marks={start:0,end:Math.min(songLen,dropAt+VUITTON.end-VUITTON.drop)};cutList=[];
   // every beat is listed; the ones on the clap are switched on
@@ -2656,7 +2656,10 @@ async function useSong(file,saved){
     songBuf=b;songLen=b.duration;cutList=findBeats(b).map(x=>({t:x.t}));marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;
     if(no!==songNo)return;
     let note='';
-    if(saved){dropAt=saved.drop;marks.end=saved.end;cutList=saved.cuts}
+    if(saved){
+      const move=Math.abs(saved.drop-55.6)<.05?56.9-saved.drop:0;
+      dropAt=saved.drop===null?null:saved.drop+move;marks.end=Math.min(songLen,saved.end+move);cutList=saved.cuts.map(c=>({...c,t:c.t+move}));
+    }
     else{
       const shift=findVuitton(b);
       if(shift!==null){useVuitton(shift);note=' Recognised: the drop and beats are already set.'}
