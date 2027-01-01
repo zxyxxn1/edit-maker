@@ -39,10 +39,14 @@ summary{cursor:pointer;font-weight:600}
 canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 #cv{margin:14px auto;max-height:60vh}
 #pc{width:100%;touch-action:none}
-#beatchips{display:flex;flex-wrap:wrap;gap:8px;max-height:320px;overflow-y:auto;margin:12px 0;padding:3px}
-#beatchips button{min-width:74px;min-height:46px;padding:6px 10px;margin:0;opacity:.6}
-#beatchips button.on{background:#13d3df;border-color:#13d3df;color:#05272a;opacity:1;font-weight:700}
+#beatscroll{overflow-x:auto;background:#000;border-radius:8px;margin:10px 0;-webkit-overflow-scrolling:touch}
+#beatstrip{position:relative;height:232px}
+#beatwave{position:absolute;left:0;top:0;height:150px;max-width:none;border-radius:0;cursor:pointer}
+#beatchips button{position:absolute;top:158px;width:44px;height:44px;margin:0 0 0 -22px;padding:0;border-radius:50%;font-size:20px;font-weight:700;background:#26262e;color:#aaa}
+#beatchips button.on{background:#13d3df;border-color:#13d3df;color:#05272a}
 #beatchips button.now{outline:3px solid #fff}
+#beatchips span{position:absolute;top:208px;margin-left:-22px;width:44px;text-align:center;font-size:11px;color:var(--soft)}
+#beathead{position:absolute;top:0;height:152px;width:3px;margin-left:-1px;background:#fff;pointer-events:none}
 #stage{position:relative;isolation:isolate;background:#000;border-radius:8px;overflow:hidden}
 #stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 #stage #pc{position:relative;background:transparent}
@@ -119,13 +123,14 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 <div class="card">
 <div class="row">
 <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">←</button><button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">→</button>
-<button id="newtext">Add text</button><button id="split" title="S">Split</button><button id="dup">Duplicate</button><button id="deltext" title="Delete key">Delete</button>
+<button id="newtext">Add text</button><button id="split" title="S">Split</button><button id="dup">Duplicate</button><button id="deltext" title="Delete key">Delete</button><button id="edittap" class="main" hidden>Edit text</button>
 <label style="margin:0 0 0 auto">Zoom <input type="range" id="zoomt" min="1" max="6" step="0.5" value="1"></label>
 </div>
+<p id="editrow" hidden><input id="edittext" aria-label="Change the text" style="width:min(420px,100%)"> <button id="editsave" class="main">Save text</button></p>
 <div id="trackwrap"><div id="track" aria-label="Timeline"><div id="ruler"></div><canvas id="film" width="1600" height="90"></canvas><canvas id="aud" width="1600" height="60"></canvas><div id="head"></div></div></div>
 <label id="panrow" hidden style="margin:10px 0 0">Slide to see the rest of the video<input type="range" id="pan" min="0" max="1000" value="0" style="width:100%;height:32px"></label>
 <p>Put the red line where you want, then drag text near it and it will snap. Double-click a block to change its words.</p>
-<p id="editrow" hidden><input id="edittext" aria-label="Change the text" style="width:min(420px,100%)"> <button id="editsave" class="main">Save text</button></p>
+
 </div>
 <div class="cards">
 <div class="card"><h3>Cut</h3><div class="row"><button id="setA">Start cut here</button><button id="setB">End cut here</button><button id="reset">Undo cut</button></div>
@@ -161,7 +166,7 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 <p class="convsay" aria-live="polite"></p>
 <ol id="count"></ol><button id="clear" hidden>Remove all</button></div>
 <div class="card"><h3>Find your character</h3>
-<div class="row"><button id="scan" class="main">Find faces in my clips</button></div>
+<div class="row"><button id="scan" class="main">Find faces in my clips</button> <button id="scanstop" hidden>Stop and use whole clips</button></div>
 <p id="scansay" aria-live="polite">Add clips first, then press this.</p>
 <div id="faces" class="row"></div>
 <p id="shotsay"></p><div id="shots" class="row"></div></div>
@@ -175,22 +180,21 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 </div>
 <div class="page" id="page-song" hidden>
 <div class="head"><button data-go="">← Back</button><h2>Song</h2></div>
-<div class="card"><label>Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songerr"></p></div>
+<div class="card"><label>Choose your song<br><input type="file" id="song" accept="audio/*,video/mp4"></label><p id="songnow" aria-live="polite"></p><button id="othersong">Change song</button><p id="songerr"></p></div>
+<div id="switchbox" hidden class="card">
+<h3>Pick your beats</h3>
+<p>Swipe along the sound. Tap the circle under a beat to switch clips there: blue is on.</p>
+<div id="beatscroll"><div id="beatstrip"><canvas id="beatwave" height="150"></canvas><div id="beatchips"></div><div id="beathead"></div></div></div>
+<div class="row"><button id="preview" class="main">▶ Play from the drop</button><button id="addcut">+ Add a beat at the white line</button></div>
+<div class="row"><button data-every="1">All on</button><button data-every="2">Every 2nd</button><button data-every="0">All off</button></div>
+<p id="switchsay" aria-live="polite"></p>
+</div>
 <div id="dropbox" hidden class="card">
 <p>Play the song. Press a button when the white line reaches the right moment, or drag the coloured lines.</p>
 <canvas id="wave" width="900" height="140" style="width:100%;cursor:pointer;touch-action:none"></canvas>
 <audio id="player" controls style="width:100%;margin:8px 0"></audio>
 <div class="row"><button id="mark" style="border-color:#ff3b4a">1. Beat drop here</button><button id="mend" style="border-color:#ffd23f">2. End song here (optional)</button><button id="unmark">Reset</button></div>
 <p id="dropsay"></p></div>
-<div id="switchbox" hidden class="card">
-<h3>3. Pick where the clips switch</h3>
-<p>Blue means the clip changes there. Tap a beat to turn it on or off.</p>
-<div class="row"><button data-every="1">Every beat</button><button data-every="2">Every 2nd</button><button data-every="4">Every 4th</button><button data-every="0">None</button></div>
-<div id="beatchips"></div>
-<p>Missed one? Press Play, then tap <b>Add switch here</b> when you hear it.</p>
-<div class="row"><button id="preview" class="main">▶ Play from the drop</button><button id="addcut">+ Add switch here</button></div>
-<p id="switchsay" aria-live="polite"></p>
-</div>
 <details class="card"><summary>Notes for the song</summary>
 <div id="buttons-song"></div>
 <p><input id="cmd-song" placeholder="Write down an idea"> <button data-add="song">Add</button></p>
@@ -2428,30 +2432,61 @@ const switches=()=>{
   list.forEach(c=>{if(!c.mine){n++;c.shown=c.on??(n%every===0)}else c.shown=c.on});
   return list;
 };
+let songBuf=null, view={from:0,to:1,wide:1};
+const across=t=>(t-view.from)/(view.to-view.from)*view.wide;
 function showSwitches(){
   $('switchbox').hidden=dropAt===null;
+  if(dropAt===null||!songBuf)return;
+  const from=Math.max(0,dropAt-1), to=Math.max(from+1,marks.end), wide=Math.round(Math.max($('beatscroll').clientWidth||700,(to-from)*115));
+  view={from,to,wide};
+  $('beatstrip').style.width=wide+24+'px';
   const list=switches();
-  $('beatchips').replaceChildren(...list.map(c=>{
-    const b=document.createElement('button');b.textContent=(c.mine?'★ ':'')+secs(c.t);b.className=c.shown?'on':'';b.item=c;
-    b.setAttribute('aria-pressed',c.shown);
-    b.onclick=()=>{c.on=!c.shown;if(c.mine&&!c.on)cutList.splice(cutList.indexOf(c),1);showSwitches();drawWave()};
-    return b;
+  drawBeats(list);
+  $('beatchips').replaceChildren(...list.flatMap(c=>{
+    const b=document.createElement('button'), time=document.createElement('span');
+    b.textContent=c.shown?(c.mine?'★':'✓'):'+';b.className=c.shown?'on':'';b.item=c;b.style.left=time.style.left=across(c.t)+'px';
+    b.setAttribute('aria-pressed',c.shown);b.setAttribute('aria-label','Switch clip at '+secs(c.t));time.textContent=secs(c.t);
+    b.onclick=()=>{c.on=!c.shown;if(c.mine&&!c.on)cutList.splice(cutList.indexOf(c),1);showSwitches();drawWave();remember()};
+    return [b,time];
   }));
   const count=list.filter(c=>c.shown).length;
   $('switchsay').textContent=`${count} clip switch${count===1?'':'es'} after the drop.`;
+  moveHead();
 }
+function drawBeats(list){
+  const cv=$('beatwave'), wide=view.wide;cv.width=Math.min(16000,wide);cv.style.width=wide+'px';
+  const g=cv.getContext('2d'), d=songBuf.getChannelData(0), rate=songBuf.sampleRate, px=cv.width/wide, mid=75;
+  const per=(view.to-view.from)*rate/cv.width, tall=[];let most=.01;
+  for(let x=0;x<cv.width;x+=3){
+    let m=0;for(let i=Math.floor(view.from*rate+x*per), end=i+per*3;i<end&&i<d.length;i+=4)m=Math.max(m,Math.abs(d[i]-(d[i-1]||0)));
+    tall.push(m);most=Math.max(most,m);
+  }
+  // sharp sounds stand tall, so the beats are easy to see
+  tall.forEach((m,i)=>{const h=Math.max(2,Math.pow(m/most,1.4)*140);g.fillStyle=i*3<across(dropAt)*px?'#c96a2b':'#5b7f86';g.fillRect(i*3,mid-h/2,2,h)});
+  list.forEach(c=>{g.fillStyle=c.shown?'#13d3df':'rgba(255,255,255,.28)';g.fillRect(across(c.t)*px-1,0,c.shown?3:1,150)});
+  g.fillStyle='#ff3b4a';g.fillRect(across(dropAt)*px-2,0,5,150);
+  g.font='bold 14px sans-serif';g.fillText('DROP',across(dropAt)*px+7,14);
+}
+const moveHead=()=>{$('beathead').style.left=Math.max(0,Math.min(view.wide,across($('player').currentTime)))+'px'};
+$('beatwave').onclick=e=>{
+  const r=$('beatwave').getBoundingClientRect();
+  $('player').currentTime=view.from+(e.clientX-r.left)/r.width*(view.to-view.from);moveHead();
+};
+$('player').addEventListener('seeked',()=>moveHead());
+// the wave can only be measured once its page is showing
+new ResizeObserver(()=>{if($('beatscroll').clientWidth&&dropAt!==null&&view.wide<$('beatscroll').clientWidth)showSwitches()}).observe($('beatscroll'));
 document.querySelectorAll('[data-every]').forEach(b=>b.onclick=()=>{
   const every=+b.dataset.every;let n=0;
   cutList.forEach(c=>{if(c.mine){if(!every)c.on=false}else if(c.t>(dropAt??0)+.15){n++;c.on=every>0&&n%every===0}});
   if(!every)cutList=cutList.filter(c=>!c.mine);
-  showSwitches();drawWave();
+  showSwitches();drawWave();remember();
 });
 $('addcut').onclick=()=>{
   const t=$('player').currentTime;
   if(dropAt===null||t<=dropAt+.15||t>=marks.end-.1){$('switchsay').textContent='Play or drag to a moment after the drop first.';return}
   const near=cutList.find(c=>Math.abs(c.t-t)<.12);
   if(near)near.on=true;else{cutList.push({t,mine:true,on:true});cutList.sort((a,b)=>a.t-b.t)}
-  showSwitches();drawWave();
+  showSwitches();drawWave();remember();
 };
 $('preview').onclick=()=>{
   const p=$('player');
@@ -2462,16 +2497,17 @@ $('player').addEventListener('play',()=>$('preview').textContent='❚❚ Stop');
 $('player').addEventListener('pause',()=>$('preview').textContent='▶ Play from the drop');
 let lit=null;
 function lightUp(){
-  const t=$('player').currentTime, chips=[...$('beatchips').children];
-  const now=$('player').paused?null:chips.filter(b=>b.item.shown&&b.item.t<=t&&t-b.item.t<.35).pop()||null;
+  const p=$('player');
+  if(p.paused){lit?.classList.remove('now');lit=null;return}
+  moveHead();
+  const box=$('beatscroll'), x=across(p.currentTime);
+  if(x<box.scrollLeft||x>box.scrollLeft+box.clientWidth*.75)box.scrollLeft=x-box.clientWidth*.2;
+  const now=[...$('beatchips').querySelectorAll('button.on')].filter(b=>b.item.t<=p.currentTime&&p.currentTime-b.item.t<.3).pop()||null;
   if(now===lit)return;
-  lit?.classList.remove('now');lit=now;
-  if(!now)return;
-  now.classList.add('now');
-  const box=$('beatchips');box.scrollTop=now.offsetTop-box.offsetTop-box.clientHeight/2;
+  lit?.classList.remove('now');lit=now;now?.classList.add('now');
 }
 function songSummary(){
-  marks.start=autoStart();showSwitches();
+  marks.start=autoStart();showSwitches();remember();
   let t=`Song plays from ${secs(marks.start)} to ${secs(marks.end)} (${Math.round(marks.end-marks.start)} seconds). `;
   if(dropAt===null)t+='Play the song and mark the beat drop. The start is worked out for you.';
   else{
@@ -2480,17 +2516,76 @@ function songSummary(){
   }
   $('dropsay').textContent=t;drawWave();
 }
-$('song').onchange=async()=>{
-  const file=$('song').files[0];dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
-  if(!file)return;
+// ---- your song: recognised by its sound, and remembered on this device ----
+// how loud the sharp sounds are, 20 times a second: enough to recognise a song, not to play it
+function outline(buf,from=0,count){
+  const d=buf.getChannelData(0), hop=Math.round(buf.sampleRate/20), out=new Float32Array(count??Math.floor((d.length-from)/hop));
+  for(let i=0;i<out.length;i++){let s=0;for(let j=Math.max(1,from+i*hop);j<from+(i+1)*hop;j++)s+=Math.abs(d[j]-d[j-1])||0;out[i]=s/hop}
+  return out;
+}
+const VUITTON={from:32,drop:33.971,beat:.47307,end:49.5,shape:'JB4jQ1BCKR4aFRMQnr9GFCchFxgcIFNMQzIxJCEqIZqOVTIrMUmNk59TSTknJzYmJR/FulYhFCQoJyJJYEk9Ki0vKyg42atTJRctKCM8TktINysmJyoiHNqaTzEjKCggGy1HSGGFnEI3NSy1gm9sT1hGXXpQTUdsjWwvKyom+YlMMiUvRHRgO0hEOCYuLScnNP+FPxweMWR5dWRKRDAjJikhHzj+fjshJykkIGVlSkV7o308MipKt3dKO19PR0REU1BHPYtnMzIzYvl6SzApMzCDmE1QQ15lMzU0MHPnc0cuIzE0gUQ5TEE3NzAwLDem0W8zYFMxPWRhTktIdZJUOTQseJZpRT9jSFmZcENORD02Ml+JiMnLYy4fHSQnJilDTDsvKC4sJia4tlwqXU0tJyMlQUg8MSwxKyQlxrNnhHszLismLEdTk4qNRjcrLKWSZUxOZUhJSEJBQTUkIB4='};
+// where this part of vintage vuitton starts in the file, or null if it is a different song
+function findVuitton(buf){
+  const have=outline(buf), want=[...atob(VUITTON.shape)].map(c=>c.charCodeAt(0)), n=want.length;
+  const mean=want.reduce((a,b)=>a+b,0)/n, w=want.map(v=>v-mean), wl=Math.hypot(...w);
+  const match=(list,o)=>{
+    let m=0;for(let i=0;i<n;i++)m+=list[o+i];m/=n;
+    let top=0, len=0;for(let i=0;i<n;i++){const v=list[o+i]-m;top+=v*w[i];len+=v*v}
+    return top/(Math.sqrt(len)*wl||1);
+  };
+  let best=0, at=0;
+  for(let o=0;o+n<=have.length;o++){const score=match(have,o);if(score>best){best=score;at=o}}
+  if(best<=.6)return null;
+  // then line it up to within a hundredth of a second
+  const rate=buf.sampleRate, coarse=Math.round(at*rate/20);let exact=coarse, top=best;
+  for(let ms=-40;ms<=40;ms+=10){
+    const from=coarse+Math.round(ms*rate/1000);if(from<0)continue;
+    const score=match(outline(buf,from,n),0);if(score>top){top=score;exact=from}
+  }
+  return exact/rate-VUITTON.from;
+}
+function useVuitton(shift){
+  dropAt=VUITTON.drop+shift;marks={start:0,end:Math.min(songLen,VUITTON.end+shift)};cutList=[];
+  // every beat is listed; the ones on the clap are switched on
+  for(let n=1,t;(t=dropAt+n*VUITTON.beat)<marks.end-.1;n++)cutList.push({t,on:n%2===1});
+}
+const shelf=(mode,job)=>new Promise((ok,no)=>{
+  const open=indexedDB.open('editmaker',1);
+  open.onupgradeneeded=()=>open.result.createObjectStore('song');
+  open.onerror=()=>no(open.error);
+  open.onsuccess=()=>{
+    const t=open.result.transaction('song',mode), r=job(t.objectStore('song'));
+    t.oncomplete=()=>{open.result.close();ok(r.result)};t.onerror=t.onabort=()=>{open.result.close();no(t.error)};
+  };
+});
+let songFile=null, ready=false, later, songNo=0;
+function remember(){
+  if(!ready)return;
+  clearTimeout(later);later=setTimeout(()=>shelf('readwrite',s=>s.put({file:songFile,drop:dropAt,end:marks.end,cuts:cutList.map(c=>({t:c.t,on:c.on,mine:c.mine}))},'mine'))
+    .catch(e=>console.warn('Could not keep the song',e)),300);
+}
+$('song').onchange=()=>{const file=$('song').files[0];if(file)useSong(file)};
+async function useSong(file,saved){
+  const no=++songNo;ready=false;clearTimeout(later);songFile=file;songBuf=null;dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
+  $('songnow').textContent='Loading your song…';
   const ac=new AudioContext();
   try{
     const b=await soundOf(file), d=b.getChannelData(0), step=Math.floor(d.length/900);
     for(let x=0;x<900;x++){let m=0;for(let i=x*step;i<(x+1)*step;i+=16)m=Math.max(m,Math.abs(d[i]));peaks.push(m)}
-    songLen=b.duration;cutList=findBeats(b).map(x=>({t:x.t}));marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;songSummary();
-  }catch(e){$('songerr').textContent='This file’s sound can’t be read. Try an MP3.'}
+    songBuf=b;songLen=b.duration;cutList=findBeats(b).map(x=>({t:x.t}));marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;
+    if(no!==songNo)return;
+    let note='';
+    if(saved){dropAt=saved.drop;marks.end=saved.end;cutList=saved.cuts}
+    else{
+      const shift=findVuitton(b);
+      if(shift!==null){useVuitton(shift);note=' Recognised: the drop and beats are already set.'}
+    }
+    ready=true;songSummary();
+    $('songnow').textContent='Using '+file.name+'. It’s kept on this device for next time.'+note;
+  }catch(e){console.error(e);$('songnow').textContent='';$('songerr').textContent='This file’s sound can’t be read. Try an MP3.'}
   ac.close();
-};
+}
+shelf('readonly',s=>s.get('mine')).then(saved=>{if(saved?.file&&!songNo)useSong(saved.file,saved)}).catch(e=>console.warn(e));
 function setMark(which,t){
   t=Math.max(0,Math.min(songLen,t));
   if(which==='end')marks.end=Math.max(t,(dropAt??0)+1);
@@ -2510,6 +2605,7 @@ $('wave').onpointermove=e=>{
 $('wave').onpointerup=$('wave').onpointercancel=()=>dragging=null;
 $('player').ontimeupdate=$('player').onseeked=drawWave;
 (function follow(){requestAnimationFrame(follow);if(!$('player').paused)drawWave();lightUp()})();
+$('othersong').onclick=()=>{$('song').value='';$('song').click()};
 $('mark').onclick=()=>setMark('drop',$('player').currentTime);
 $('mend').onclick=()=>setMark('end',$('player').currentTime);
 $('unmark').onclick=()=>{dropAt=null;marks={start:0,end:songLen};songSummary()};
@@ -2858,6 +2954,7 @@ const spot=e=>{const r=$('pc').getBoundingClientRect();return {x:(e.clientX-r.le
 const onText=p=>box&&p.x>=box.x&&p.x<=box.x+box.w&&p.y>=box.y&&p.y<=box.y+box.h;
 $('pc').onpointerdown=e=>{
   const p=spot(e);if(!onText(p))return;
+  if(shown)select(shown);
   $('pc').setPointerCapture(e.pointerId);grab={p,at:{...capPos},moved:false};
 };
 $('pc').onpointermove=e=>{
@@ -2973,6 +3070,7 @@ const showHead=()=>{
   const x=percent(pv.currentTime)/100*$('track').offsetWidth;
   if(x<wrap.scrollLeft+10||x>wrap.scrollLeft+wrap.clientWidth-30)wrap.scrollLeft=x-wrap.clientWidth*.3;
 };
+$('edittap').onclick=()=>{if(captions.includes(selected))openEditor(selected)};
 $('zoomt').oninput=()=>{$('track').style.width=$('zoomt').value*100+'%';drawn='';showHead();panShow()};
 $('pan').oninput=()=>{wrap.scrollLeft=$('pan').value/1000*hidden()};
 wrap.addEventListener('scroll',panShow);
@@ -3130,7 +3228,7 @@ if(apple){
   if($('page-intro').hidden||!pv.videoWidth)return;
   if(!pv.paused&&pv.currentTime>=trimB)pv.pause();
   if(!pv.paused)$('seek').value=pv.currentTime;
-  tidy();record();drawTrack();if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
+  tidy();record();drawTrack();$('edittap').hidden=!captions.includes(selected);if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
   const c=$('pc'), x=c.getContext('2d');
   const line=$('caps').checked&&captions.find(l=>pv.currentTime>=l.a&&pv.currentTime<l.b);
   x.setTransform(1,0,0,1,0,0);
@@ -3202,6 +3300,7 @@ const thumb=(source,x,y,w,h,width)=>{
   const c=document.createElement('canvas');c.width=width;c.height=Math.round(width*h/w);
   c.getContext('2d').drawImage(source,x,y,w,h,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.8);
 };
+$('scanstop').onclick=()=>{clearScan();$('scansay').textContent='Stopped. Your whole clips will be used.';$('scanstop').hidden=true};
 $('scan').onclick=async()=>{
   if(!picked.length){$('scansay').textContent='Add clips first.';return}
   clearScan();const no=scanNo;$('scan').disabled=true;
@@ -3210,28 +3309,43 @@ $('scan').onclick=async()=>{
     await loadFaces();
     const frame=document.createElement('canvas'), tiny=document.createElement('canvas');tiny.width=32;tiny.height=18;
     const small=tiny.getContext('2d',{willReadFrequently:true});
+    const started=Date.now();$('scanstop').hidden=false;
+    // never wait forever for a video that won't answer
+    const soon=work=>Promise.race([work,new Promise((ok,no)=>setTimeout(()=>no(new Error('This clip wouldn’t open. Skip the face finder and your whole clips are used.')),15000))]);
     for(let f=0;f<picked.length;f++){
+      $('scansay').textContent=`Opening clip ${f+1} of ${picked.length}…`;
       const url=URL.createObjectURL(picked[f]), v=Object.assign(document.createElement('video'),{muted:true,preload:'auto'});
-      await load(v,url);
-      frame.width=Math.min(960,v.videoWidth);frame.height=Math.round(frame.width*v.videoHeight/v.videoWidth);
+      // reading the frames in order is far quicker than jumping about the video
+      const track=await demux(picked[f]);
+      let frames=track&&reader(track,0), length, wide, high;
+      const open=async()=>{await soon(load(v,url));length=v.duration;wide=v.videoWidth;high=v.videoHeight};
+      if(frames){const end=track.chunks.reduce((a,c)=>Math.max(a,c.timestamp),0);length=end/1e6;wide=track.config.codedWidth;high=track.config.codedHeight}
+      else await open();
+      frame.width=Math.min(960,wide);frame.height=Math.round(frame.width*high/wide);
       let before=null, seen=[], reused=0;
-      for(let t=.02;t<v.duration;t+=.3){
-        await seek(v,t);if(no!==scanNo)return;
-        const c=frame.getContext('2d');c.drawImage(v,0,0,frame.width,frame.height);
+      for(let t=.02;t<length;t+=.3){
+        let picture=null;
+        if(frames){
+          try{picture=await soon(frames.at(t))}
+          catch(e){console.warn('Using the slower reader',e);frames.close();frames=null;await open()}
+        }
+        if(!picture){await soon(Promise.resolve(seek(v,t)));picture=v}
+        if(no!==scanNo){frames?.close();return}
+        const c=frame.getContext('2d');c.drawImage(picture,0,0,frame.width,frame.height);
         small.drawImage(frame,0,0,32,18);
         const now=small.getImageData(0,0,32,18).data;
         let change=0;if(before)for(let i=0;i<now.length;i+=4)change+=Math.abs(now[i]-before[i])+Math.abs(now[i+1]-before[i+1])+Math.abs(now[i+2]-before[i+2]);
         const cut=!before||change/(32*18*3)>28;before=now;
         let found=seen;
-        if(cut||change/(32*18*3)>2.5||reused>=2){
-          const copy=document.createElement('canvas');copy.width=Math.min(640,frame.width);copy.height=Math.round(copy.width*frame.height/frame.width);
+        if(cut||change/(32*18*3)>(apple?6:2.5)||reused>=(apple?3:2)){
+          const copy=document.createElement('canvas');copy.width=Math.min(apple?480:640,frame.width);copy.height=Math.round(copy.width*frame.height/frame.width);
           const x=copy.getContext('2d');x.filter='brightness(1.6) contrast(1.1)';x.drawImage(frame,0,0,copy.width,copy.height);
-          const raw=await faceapi.detectAllFaces(copy,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.35})).withFaceLandmarks().withFaceDescriptors();
+          const raw=await faceapi.detectAllFaces(copy,new faceapi.TinyFaceDetectorOptions({inputSize:apple?320:416,scoreThreshold:.35})).withFaceLandmarks().withFaceDescriptors();
           const k=frame.width/copy.width;
           found=seen=raw.map(r=>({descriptor:r.descriptor,detection:{box:{x:r.detection.box.x*k,y:r.detection.box.y*k,width:r.detection.box.width*k,height:r.detection.box.height*k}}}));
           reused=0;
         }else reused++;
-        samples.push({file:picked[f],url,t,cut,duration:v.duration,image:thumb(frame,0,0,frame.width,frame.height,160),
+        samples.push({file:picked[f],url,t,cut,duration:length,image:thumb(frame,0,0,frame.width,frame.height,160),
           faces:found.map(x=>({d:x.descriptor,box:x.detection.box}))});
         for(const face of samples.at(-1).faces){
           // group faces that look like the same person
@@ -3243,8 +3357,12 @@ $('scan').onclick=async()=>{
           best.count++;face.person=best;
           if(b.width>best.size){best.size=b.width;best.image=thumb(frame,b.x-b.width*.2,b.y-b.height*.25,b.width*1.4,b.height*1.5,90)}
         }
-        $('scansay').textContent=`Looking through clip ${f+1} of ${picked.length}… ${Math.round(t/v.duration*100)}%`;
+        const done=(f+t/length)/picked.length, left=(Date.now()-started)/1000*(1-done)/done;
+        $('scansay').textContent=`Looking through clip ${f+1} of ${picked.length}… ${Math.round(done*100)}%`+
+          (Date.now()-started>4000?`, about ${left<60?Math.ceil(left)+' seconds':Math.ceil(left/60)+' minutes'} left`:'');
+        await new Promise(r=>setTimeout(r));
       }
+      frames?.close();demuxed.delete([picked[f].name,picked[f].size,picked[f].lastModified].join('|'));
     }
     const list=[...people].sort((a,b)=>b.count-a.count).slice(0,12);
     $('faces').replaceChildren(...list.map(p=>{
@@ -3256,7 +3374,7 @@ $('scan').onclick=async()=>{
     }));
     $('scansay').textContent=list.length?'Click your character’s face. Pick more than one if they appear twice.':'No faces found. Your whole clips will be used.';
   }catch(e){console.error(e);$('scansay').textContent='Face search failed: '+e.message}
-  finally{$('scan').disabled=false}
+  finally{$('scan').disabled=false;$('scanstop').hidden=true}
 };
 // each scene with the character is a shot, and a zoom-in starts a new one
 function makeShots(){
