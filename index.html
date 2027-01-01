@@ -39,6 +39,10 @@ summary{cursor:pointer;font-weight:600}
 canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 #cv{margin:14px auto;max-height:60vh}
 #pc{width:100%;touch-action:none}
+#beatchips{display:flex;flex-wrap:wrap;gap:8px;max-height:320px;overflow-y:auto;margin:12px 0;padding:3px}
+#beatchips button{min-width:74px;min-height:46px;padding:6px 10px;margin:0;opacity:.6}
+#beatchips button.on{background:#13d3df;border-color:#13d3df;color:#05272a;opacity:1;font-weight:700}
+#beatchips button.now{outline:3px solid #fff}
 #stage{position:relative;isolation:isolate;background:#000;border-radius:8px;overflow:hidden}
 #stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 #stage #pc{position:relative;background:transparent}
@@ -119,6 +123,7 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 <label style="margin:0 0 0 auto">Zoom <input type="range" id="zoomt" min="1" max="6" step="0.5" value="1"></label>
 </div>
 <div id="trackwrap"><div id="track" aria-label="Timeline"><div id="ruler"></div><canvas id="film" width="1600" height="90"></canvas><canvas id="aud" width="1600" height="60"></canvas><div id="head"></div></div></div>
+<label id="panrow" hidden style="margin:10px 0 0">Slide to see the rest of the video<input type="range" id="pan" min="0" max="1000" value="0" style="width:100%;height:32px"></label>
 <p>Put the red line where you want, then drag text near it and it will snap. Double-click a block to change its words.</p>
 <p id="editrow" hidden><input id="edittext" aria-label="Change the text" style="width:min(420px,100%)"> <button id="editsave" class="main">Save text</button></p>
 </div>
@@ -177,6 +182,15 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 <audio id="player" controls style="width:100%;margin:8px 0"></audio>
 <div class="row"><button id="mark" style="border-color:#ff3b4a">1. Beat drop here</button><button id="mend" style="border-color:#ffd23f">2. End song here (optional)</button><button id="unmark">Reset</button></div>
 <p id="dropsay"></p></div>
+<div id="switchbox" hidden class="card">
+<h3>3. Pick where the clips switch</h3>
+<p>Blue means the clip changes there. Tap a beat to turn it on or off.</p>
+<div class="row"><button data-every="1">Every beat</button><button data-every="2">Every 2nd</button><button data-every="4">Every 4th</button><button data-every="0">None</button></div>
+<div id="beatchips"></div>
+<p>Missed one? Press Play, then tap <b>Add switch here</b> when you hear it.</p>
+<div class="row"><button id="preview" class="main">▶ Play from the drop</button><button id="addcut">+ Add switch here</button></div>
+<p id="switchsay" aria-live="polite"></p>
+</div>
 <details class="card"><summary>Notes for the song</summary>
 <div id="buttons-song"></div>
 <p><input id="cmd-song" placeholder="Write down an idea"> <button data-add="song">Add</button></p>
@@ -2353,8 +2367,9 @@ function findBeats(buf){
   }
   let phase=0;best=-1;
   for(let p=0;p<lag;p++){let s=0;for(let i=p;i<f.length;i+=lag)s+=f[i];if(s>best){best=s;phase=p}}
-  const beats=[];
-  for(let i=phase;i<e.length;i+=lag){
+  const beats=[], reach=Math.round(rate*.07);
+  for(let at=phase;at<e.length;at+=lag){
+    let i=at;for(let j=Math.max(0,at-reach);j<=Math.min(e.length-1,at+reach);j++)if(f[j]>f[i]*1.2)i=j;
     const part=e.slice(i,i+lag*4);
     beats.push({t:i/rate,loud:part.reduce((a,b)=>a+b,0)/part.length});
   }
@@ -2397,14 +2412,66 @@ function drawWave(){
   if(!songLen)return;
   peaks.forEach((v,i)=>{const t=i/900*songLen;c.fillStyle=t<marks.start||t>marks.end?'#3a3a44':dropAt!==null&&t<dropAt?'#c96a2b':'#13d3df';c.fillRect(i,70-v*60,1,v*120+1)});
   const line=(t,col,width)=>{c.fillStyle=col;c.fillRect(Math.max(0,Math.min(w.width-width,x(t)-width/2)),0,width,w.height)};
+  switches().forEach(s=>{if(s.shown){c.fillStyle='#fff';c.fillRect(x(s.t)-1,w.height-22,2,22)}});
   line(marks.start,'#3ddc84',5);line(marks.end,'#ffd23f',5);if(dropAt!==null)line(dropAt,'#ff3b4a',5);
   line($('player').currentTime,'#fff',2);
 }
 const introLength=()=>introFile?Math.max(0,trimB-trimA):0;
 // start the song so the intro finishes exactly on the drop
 const autoStart=()=>dropAt===null?0:introFile?Math.max(0,dropAt-introLength()):dropAt;
+// where the clips switch: the beats that were found, plus any added by hand
+let cutList=[];
+const switches=()=>{
+  if(dropAt===null)return [];
+  const list=cutList.filter(c=>c.t>dropAt+.15&&c.t<marks.end-.1), every=Math.max(1,+$('beats').value||1);
+  let n=0;
+  list.forEach(c=>{if(!c.mine){n++;c.shown=c.on??(n%every===0)}else c.shown=c.on});
+  return list;
+};
+function showSwitches(){
+  $('switchbox').hidden=dropAt===null;
+  const list=switches();
+  $('beatchips').replaceChildren(...list.map(c=>{
+    const b=document.createElement('button');b.textContent=(c.mine?'★ ':'')+secs(c.t);b.className=c.shown?'on':'';b.item=c;
+    b.setAttribute('aria-pressed',c.shown);
+    b.onclick=()=>{c.on=!c.shown;if(c.mine&&!c.on)cutList.splice(cutList.indexOf(c),1);showSwitches();drawWave()};
+    return b;
+  }));
+  const count=list.filter(c=>c.shown).length;
+  $('switchsay').textContent=`${count} clip switch${count===1?'':'es'} after the drop.`;
+}
+document.querySelectorAll('[data-every]').forEach(b=>b.onclick=()=>{
+  const every=+b.dataset.every;let n=0;
+  cutList.forEach(c=>{if(c.mine){if(!every)c.on=false}else if(c.t>(dropAt??0)+.15){n++;c.on=every>0&&n%every===0}});
+  if(!every)cutList=cutList.filter(c=>!c.mine);
+  showSwitches();drawWave();
+});
+$('addcut').onclick=()=>{
+  const t=$('player').currentTime;
+  if(dropAt===null||t<=dropAt+.15||t>=marks.end-.1){$('switchsay').textContent='Play or drag to a moment after the drop first.';return}
+  const near=cutList.find(c=>Math.abs(c.t-t)<.12);
+  if(near)near.on=true;else{cutList.push({t,mine:true,on:true});cutList.sort((a,b)=>a.t-b.t)}
+  showSwitches();drawWave();
+};
+$('preview').onclick=()=>{
+  const p=$('player');
+  if(!p.paused){p.pause();return}
+  p.currentTime=Math.max(0,dropAt-1);p.play().catch(()=>{});
+};
+$('player').addEventListener('play',()=>$('preview').textContent='❚❚ Stop');
+$('player').addEventListener('pause',()=>$('preview').textContent='▶ Play from the drop');
+let lit=null;
+function lightUp(){
+  const t=$('player').currentTime, chips=[...$('beatchips').children];
+  const now=$('player').paused?null:chips.filter(b=>b.item.shown&&b.item.t<=t&&t-b.item.t<.35).pop()||null;
+  if(now===lit)return;
+  lit?.classList.remove('now');lit=now;
+  if(!now)return;
+  now.classList.add('now');
+  const box=$('beatchips');box.scrollTop=now.offsetTop-box.offsetTop-box.clientHeight/2;
+}
 function songSummary(){
-  marks.start=autoStart();
+  marks.start=autoStart();showSwitches();
   let t=`Song plays from ${secs(marks.start)} to ${secs(marks.end)} (${Math.round(marks.end-marks.start)} seconds). `;
   if(dropAt===null)t+='Play the song and mark the beat drop. The start is worked out for you.';
   else{
@@ -2414,13 +2481,13 @@ function songSummary(){
   $('dropsay').textContent=t;drawWave();
 }
 $('song').onchange=async()=>{
-  const file=$('song').files[0];dropAt=null;peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
+  const file=$('song').files[0];dropAt=null;cutList=[];showSwitches();peaks=[];songLen=0;$('dropbox').hidden=true;$('songerr').textContent='';
   if(!file)return;
   const ac=new AudioContext();
   try{
     const b=await soundOf(file), d=b.getChannelData(0), step=Math.floor(d.length/900);
     for(let x=0;x<900;x++){let m=0;for(let i=x*step;i<(x+1)*step;i+=16)m=Math.max(m,Math.abs(d[i]));peaks.push(m)}
-    songLen=b.duration;marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;songSummary();
+    songLen=b.duration;cutList=findBeats(b).map(x=>({t:x.t}));marks={start:0,end:songLen};$('player').src=URL.createObjectURL(file);$('dropbox').hidden=false;songSummary();
   }catch(e){$('songerr').textContent='This file’s sound can’t be read. Try an MP3.'}
   ac.close();
 };
@@ -2442,7 +2509,7 @@ $('wave').onpointermove=e=>{
 };
 $('wave').onpointerup=$('wave').onpointercancel=()=>dragging=null;
 $('player').ontimeupdate=$('player').onseeked=drawWave;
-(function follow(){requestAnimationFrame(follow);if(!$('player').paused)drawWave()})();
+(function follow(){requestAnimationFrame(follow);if(!$('player').paused)drawWave();lightUp()})();
 $('mark').onclick=()=>setMark('drop',$('player').currentTime);
 $('mend').onclick=()=>setMark('end',$('player').currentTime);
 $('unmark').onclick=()=>{dropAt=null;marks={start:0,end:songLen};songSummary()};
@@ -2899,7 +2966,18 @@ $('deltext').onclick=()=>{
   if(!selected)return tell('Click a text block first.');
   captions=captions.filter(c=>c!==selected);selected=null;editing=null;$('editrow').hidden=true;
 };
-$('zoomt').oninput=()=>{$('track').style.width=$('zoomt').value*100+'%';drawn=''};
+// when zoomed in, a slider moves along the timeline, and it follows the red line
+const wrap=$('trackwrap'), hidden=()=>wrap.scrollWidth-wrap.clientWidth;
+const panShow=()=>{$('panrow').hidden=hidden()<2;$('pan').value=hidden()>0?wrap.scrollLeft/hidden()*1000:0};
+const showHead=()=>{
+  const x=percent(pv.currentTime)/100*$('track').offsetWidth;
+  if(x<wrap.scrollLeft+10||x>wrap.scrollLeft+wrap.clientWidth-30)wrap.scrollLeft=x-wrap.clientWidth*.3;
+};
+$('zoomt').oninput=()=>{$('track').style.width=$('zoomt').value*100+'%';drawn='';showHead();panShow()};
+$('pan').oninput=()=>{wrap.scrollLeft=$('pan').value/1000*hidden()};
+wrap.addEventListener('scroll',panShow);
+pv.addEventListener('timeupdate',()=>{if(!pv.paused)showHead()});
+$('seek').addEventListener('input',()=>requestAnimationFrame(showHead));
 
 // undo and redo
 let past=[], future=[];
@@ -3374,6 +3452,11 @@ $('make').onclick=async()=>{
       if(b.t<=begin+.15||b.t>=total-.1)return;
       if(++n>=Math.max(1,$('beats').value/($('drop').checked&&b.hot?2:1))){n=0;cuts.push(b.t)}
     });
+    if(dropAt!==null){
+      cuts.length=1;if(begin>0&&begin<total)cuts.push(begin);
+      switches().forEach(c=>{const t=c.t-from;if(c.shown&&t>begin+.05&&t<total-.05)cuts.push(t)});
+      shift=0;
+    }
     cuts.push(total);
     const hard=beats.filter(b=>b.hard).map(b=>b.t-from+shift).filter(t=>t>=begin-.05&&t<total);
 
