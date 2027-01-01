@@ -3886,6 +3886,7 @@ freshen();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)freshen()});
 function go(k){
   $('home').hidden=!!k;$('player').pause();
+  $('tomenu').style.visibility=k?'hidden':''; // inside a section there is only one back button
   ['intro','clips','song'].forEach(n=>$('page-'+n).hidden=n!==k);
   if(!k)drawOverlay();
   if(k==='song'&&songLen)songSummary();
