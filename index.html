@@ -13,15 +13,17 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 #songcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-top:16px}
-.song{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.song{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
 .song.on{border-color:var(--hot)}
-.song .open{display:block;width:100%;margin:0;padding:0;border:0;background:none;color:var(--ink);text-align:left}
+.song .use{display:block;width:100%;height:60px;margin:12px 0 0;padding:0;border:0;border-radius:12px;background:#22b455;color:#fff;font-size:34px;line-height:60px}
+.song .dots{position:absolute;top:20px;right:20px;width:44px;height:44px;margin:0;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:24px;line-height:44px}
+.song .menu{position:absolute;top:70px;right:20px;z-index:3;width:170px;background:#2c2c34;border:1px solid #44444f;border-radius:12px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.6)}
+.song .menu button{display:block;width:100%;margin:0;padding:14px;border:0;border-radius:0;background:none;text-align:left;font-size:16px}
+.song .menu button+button{border-top:1px solid #44444f}
 .song .cover{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1;border-radius:10px;background:#24242b center/cover;font-size:64px;color:#55555f}
 .song .title{display:block;font-size:18px;font-weight:700;margin:10px 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .song small{color:var(--soft);font-weight:400}
 .song input{width:100%;box-sizing:border-box;font-size:18px;margin-top:8px}
-.song .tools{display:flex;gap:6px;margin-top:10px}
-.song .tools button{flex:1;margin:0;padding:9px 2px;font-size:14px}
 #capstage{position:relative;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
 #capstage>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;max-height:none;border-radius:0;margin:0;background:none}
 #capstage video{visibility:hidden}
@@ -2757,30 +2759,35 @@ async function changeSong(rec,change){
   listSongs();
 }
 let pictureFor=null, listNo=0;
+const closeMenus=()=>document.querySelectorAll('.song .menu').forEach(m=>{m.hidden=true;m.lastChild.textContent='Delete'});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.song .menu,.song .dots'))closeMenus()});
 async function listSongs(){
   const no=++listNo;let list=[];
   try{list=await allSongs()}catch(e){console.warn(e);$('listsay').textContent='This device couldn’t open your saved songs.';return}
   if(no!==listNo)return;
-  $('listsay').textContent=list.length?'Tap a song to use it.':'Songs you add are saved here, with their beats and captions.';
+  $('listsay').textContent=list.length?'Press the green tick to use a song.':'Songs you add are saved here, with their beats and captions.';
   $('songcards').replaceChildren(...list.map(rec=>{
     const make=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el};
-    const box=make('div','song'+(cur?.id===rec.id?' on':'')), open=make('button','open'), cover=make('span','cover',rec.image?'':'♪'), title=make('span','title',rec.title);
+    const box=make('div','song'+(cur?.id===rec.id?' on':'')), use=make('button','use','✓'), dots=make('button','dots','⋯'), cover=make('span','cover',rec.image?'':'♪'), title=make('span','title',rec.title);
     if(rec.image)cover.style.backgroundImage=`url(${rec.image})`;
-    open.append(cover,title,make('small','',cur?.id===rec.id?'In use now':rec.drop===null?'Beat drop not set yet':`${rec.words?.blocks?.length||0} captions saved`));
-    open.onclick=()=>pickSong(rec);
-    const tools=make('div','tools'), name=make('button','','Name'), picture=make('button','','Picture'), bin=make('button','','Delete');
+    box.append(cover,title,make('small','',cur?.id===rec.id?'In use now':rec.drop===null?'Beat drop not set yet':`${rec.words?.blocks?.length||0} captions saved`));
+    use.setAttribute('aria-label','Use '+rec.title);use.onclick=()=>pickSong(rec);
+    const menu=make('div','menu'), name=make('button','','Change name'), picture=make('button','','Change icon'), bin=make('button','','Delete');
+    menu.hidden=true;bin.style.color='#ff6b76';dots.setAttribute('aria-label','Options for '+rec.title);
+    dots.onclick=()=>{const was=menu.hidden;closeMenus();menu.hidden=!was};
     name.onclick=()=>{
-      const input=make('input','');input.value=rec.title;input.setAttribute('aria-label','Song name');tools.before(input);title.style.display='none';input.focus();input.select();
+      closeMenus();
+      const input=make('input','');input.value=rec.title;input.setAttribute('aria-label','Song name');title.before(input);title.style.display='none';input.focus();input.select();
       let done=false;const save=()=>{if(done)return;done=true;const t=input.value.trim();if(t&&t!==rec.title)changeSong(rec,{title:t});else listSongs()};
       input.onkeydown=e=>{if(e.key==='Enter')save()};input.onblur=save;
     };
-    picture.onclick=()=>{pictureFor=rec;$('songpicture').value='';$('songpicture').click()};
+    picture.onclick=()=>{closeMenus();pictureFor=rec;$('songpicture').value='';$('songpicture').click()};
     bin.onclick=async()=>{
-      if(bin.textContent==='Delete'){bin.textContent='Sure?';bin.style.color='#ff6b76';setTimeout(()=>{bin.textContent='Delete';bin.style.color=''},4000);return}
+      if(bin.textContent==='Delete'){bin.textContent='Tap again to delete';return}
       if(cur?.id===rec.id){clearTimeout(later);later=null;songNo++;ready=false;cur=null;songFile=null;songBuf=null;dropAt=null;cutList=[];songLen=0;showSwitches();$('dropbox').hidden=true;$('songnow').textContent='';$('songpick').hidden=false;setWords(oldWords())}
       await shelf('readwrite',s=>{s.delete('d:'+rec.id);return s.delete('s:'+rec.id)});listSongs();
     };
-    tools.append(name,picture,bin);box.append(open,tools);return box;
+    menu.append(name,picture,bin);box.append(dots,menu,use);return box;
   }));
 }
 $('songpicture').onchange=async()=>{
