@@ -3846,6 +3846,20 @@ async function makeEdit(attempt){
 $('stop').onclick=()=>stopFlag=true;
 
 $('enter').onclick=()=>{$('clipster').hidden=true;drawOverlay()};
+// a home screen app holds on to old copies, so ask whether there is a newer one and load it
+async function freshen(){
+  if($('clipster').hidden)return; // only from the start page, so no work is ever lost
+  try{
+    const r=await fetch(location.pathname+'?check='+Date.now(),{method:'HEAD',cache:'no-store'});
+    const newest=Date.parse(r.headers.get('last-modified'));
+    if(!(newest-Date.parse(document.lastModified)>2000)||sessionStorage.getItem('freshened')===String(newest))return;
+    sessionStorage.setItem('freshened',String(newest));
+    await fetch(location.href,{cache:'reload'});
+    if(!$('clipster').hidden)location.reload();
+  }catch(e){console.warn('Could not check for a newer copy',e)}
+}
+freshen();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)freshen()});
 function go(k){
   $('home').hidden=!!k;$('player').pause();
   ['intro','clips','song'].forEach(n=>$('page-'+n).hidden=n!==k);
