@@ -2130,7 +2130,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
 </script>
 <script>
-const $=id=>document.getElementById(id), cv=$('cv'), g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let cv=$('cv'), g=cv.getContext('2d');
 const keys=['beats','len','start','flash','zoom','shake','capstyle','bw','drop','when','duck','songvol','clipvol','rate','caps','capfont','color','words','upper'];
 let notes=[], stopFlag=false;
 
@@ -3679,6 +3680,9 @@ async function makeEdit(attempt){
   const files=[...picked], song=songBuf?songFile:null; // the saved song counts too, not just one picked just now
   if(!files.length||!song){$('msg').textContent=!files.length?'Add your clips first.':songFile?'Your song is still loading. Try again in a few seconds.':'Add your song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
+  // every edit gets a clean picture surface, and the wide sound wave is let go to leave memory for it
+  const fresh=cv.cloneNode();cv.width=cv.height=1;cv.replaceWith(fresh);cv=fresh;g=cv.getContext('2d');
+  $('beatwave').width=1;
   cv.hidden=false;$('make').disabled=true;$('stop').hidden=false;stopFlag=false;$('out').textContent='';
   const urls=files.map(f=>URL.createObjectURL(f)), first=introFile, introUrl=first&&URL.createObjectURL(first);
   let venc,aenc,frames_in=null,awake=null,again=false,leftApp=false;
@@ -3759,8 +3763,9 @@ async function makeEdit(attempt){
     music.start(0,from,total);
     const sound=await mix.startRendering();
 
-    const big=$('res').value==='4k'&&attempt===0;
-    cv.width=big?3840:1920;cv.height=big?2160:1080;
+    const big=$('res').value==='4k'&&attempt===0&&!apple; // an iPad runs short of memory at 4K
+    const small=apple&&attempt>1;
+    cv.width=big?3840:small?1280:1920;cv.height=big?2160:small?720:1080;
     const scale=cv.width/1920;
     const size={width:cv.width,height:cv.height,bitrate:(apple?(big?32e6:14e6):(big?60e6:25e6))*(FPS>30?1.4:1),framerate:FPS};
     if(attempt){size.bitrate=attempt>1?8e6:10e6;size.latencyMode='realtime'}
@@ -3796,7 +3801,7 @@ async function makeEdit(attempt){
     // one player per clip, so each is only opened once
     const players=new Map(), used=new Map();
     const player=url=>{
-      const key=players.size<16||players.has(url)?url:'spare';
+      const key=apple?'spare':players.size<16||players.has(url)?url:'spare';
       if(!players.has(key))players.set(key,Object.assign(document.createElement('video'),{muted:true,preload:'auto',playsInline:true}));
       return players.get(key);
     };
@@ -3874,7 +3879,9 @@ async function makeEdit(attempt){
         drawLyric(g,cv,lyric);
         watermark(g,cv);
       }
-      const frame=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});
+      let frame;
+      try{frame=new VideoFrame(cv,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)})}
+      catch(e){throw broke('video',e)} // the picture was lost, usually for lack of memory: worth another go
       try{
         venc.encode(frame,{keyFrame:f%Math.round(FPS*2)===0});
         // on a second try, let the encoder catch right up every couple of seconds
