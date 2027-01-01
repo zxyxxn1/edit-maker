@@ -114,8 +114,8 @@ header h1::before{display:none}
 <div id="home">
 <div class="cards">
 <button data-go="intro">1. Intro<small>Cut, add text, clean up sound</small></button>
-<button data-go="clips">2. Clips<small>The shots after your intro</small></button>
-<button data-go="song">3. Song<small>Set the start, drop and end</small></button>
+<button data-go="song">2. Song<small>Set the start, drop and end</small></button>
+<button data-go="clips">3. Clips<small>The shots after your intro</small></button>
 </div>
 <div class="card"><h3>Watermark</h3>
 <button id="wmback" hidden>Add SXVEN watermark</button>
@@ -3470,10 +3470,10 @@ $('scan').onclick=async e=>{
 function splitShots(){
   shots=[];let run=null;
   const close=()=>{if(run&&run.b-run.a>=.35)shots.push(run);run=null};
-  samples.forEach(sample=>{
+  samples.forEach((sample,i)=>{
     if(sample.cut)close();
     if(!run)run={url:sample.url,file:sample.file,a:sample.t,image:sample.image};
-    run.b=Math.min(sample.duration-.02,sample.t+.05);
+    run.b=samples[i+1]?.url===sample.url?Math.min(sample.duration-.02,sample.t+.05):sample.duration-.02;
   });
   close();showShots();
   $('scansay').textContent=shots.length?'Done. Use the buttons under each shot to watch it or switch it off.':'No shots long enough, so your whole clips will be used.';
@@ -3493,11 +3493,19 @@ function makeShots(){
   });
   close();showShots();
 }
+// the longest gap between two switches: a shot has to be at least this long to keep every switch on time
+function beatGap(){
+  if(dropAt===null)return 0;
+  const points=[dropAt,...switches().filter(c=>c.shown).map(c=>c.t),marks.end];
+  return Math.max(...points.slice(1).map((t,i)=>t-points[i]));
+}
+const longEnough=()=>{const need=beatGap();return shots.filter(x=>x.b-x.a>=need-.04)};
 function showShots(){
-  const chosen=people.some(p=>p.on)||shots.length>0, on=shots.filter(x=>!x.off).length;
-  $('shotsay').textContent=!chosen?'':!shots.length?'No shots long enough, so your whole clips will be used.':
-    on?`${on} of ${shots.length} shots will be used. Each one is its own clip.`:'No shots switched on, so your whole clips will be used.';
-  $('shots').replaceChildren(...shots.map((shot,i)=>{
+  const chosen=people.some(p=>p.on)||shots.length>0, fits=longEnough(), on=fits.filter(x=>!x.off).length, short=shots.length-fits.length;
+  $('shotsay').textContent=!chosen?'':!fits.length?'No shots long enough, so your whole clips will be used.':
+    (on?`${on} of ${fits.length} shots will be used. Each one is its own clip.`:'No shots switched on, so your whole clips will be used.')+
+    (short?` ${short} too short for the beat ${short>1?'are':'is'} hidden.`:'')+(dropAt===null?' Add your song first to hide the ones that are too short.':'');
+  $('shots').replaceChildren(...fits.map((shot,i)=>{
     const box=document.createElement('div'), img=document.createElement('img'), use=document.createElement('button'), watch=document.createElement('button');
     box.className='shot';img.src=shot.image;img.alt='Shot '+(i+1);img.style.opacity=shot.off?.3:1;
     use.textContent=shot.off?'Not using':'✓ Using';use.className=shot.off?'':'main';use.setAttribute('aria-pressed',!shot.off);
@@ -3510,7 +3518,7 @@ function showShots(){
 function shotTime(shot){
   if(dropAt===null)return {length:1,say:'Add your song to see the exact length.'};
   if(shot.off)return {length:1,say:'This shot is switched off, so it won’t be in your edit.'};
-  const points=[dropAt,...switches().filter(c=>c.shown).map(c=>c.t),marks.end], turn=shots.filter(x=>!x.off).indexOf(shot);
+  const points=[dropAt,...switches().filter(c=>c.shown).map(c=>c.t),marks.end], turn=longEnough().filter(x=>!x.off).indexOf(shot);
   if(turn>=points.length-1)return {length:1,say:'The song ends before this shot’s turn, so it won’t be in your edit.'};
   const length=points[turn+1]-points[turn];
   return {length,say:`This is the ${length.toFixed(1)} seconds that will be in your edit.`};
@@ -3868,15 +3876,15 @@ async function makeEdit(attempt){
         if(isIntro)await open(introUrl);
         else if(!black&&!(first&&t<begin)){
           const length=cuts[i+1]-cuts[i];
-          const kept=shots.filter(x=>!x.off);
+          const kept=longEnough().filter(x=>!x.off);
           if(kept.length){
             const shot=kept[turn++%kept.length];
             await open(urls[picked.indexOf(shot.file)]);
             // a short shot plays a bit slower, so it never runs into the next scene
             offset=shot.a;pace=Math.min(1,(shot.b-shot.a)/length);
           }else{
-          const url=urls[turn++%urls.length];pace=1;
-          await open(url);
+          let url;pace=1;
+          for(let tries=0;tries<urls.length;tries++){url=urls[turn++%urls.length];await open(url);if(v.duration>=length-.04)break}
           offset=used.get(url)||0;
           if(offset+length>v.duration)offset=0;
           used.set(url,offset+length);
@@ -3999,6 +4007,7 @@ function go(k){
   ['intro','clips','song'].forEach(n=>$('page-'+n).hidden=n!==k);
   if(!k)drawOverlay();
   if(k==='song')songView('');
+  if(k==='clips'&&shots.length)showShots(); // the beats may have changed
 }
 // ---- the song page: captions or beats ----
 function songView(v){
