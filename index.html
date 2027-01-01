@@ -82,10 +82,10 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 <div class="card"><h3>Watermark</h3>
 <button id="wmback" hidden>Add SXVEN watermark</button>
 <p id="wmsay" aria-live="polite"></p>
-<div id="wmbox" hidden><canvas id="wmview" width="960" height="540" style="width:100%;max-width:560px;touch-action:none;cursor:move" aria-label="Watermark position"></canvas>
-<div class="row"><button id="wmchange">Change text</button></div>
+<div id="wmbox" hidden><canvas id="wmview" width="960" height="540" style="width:100%;max-width:560px;background:#22222a" aria-label="Watermark position"></canvas>
+<div class="row"><button id="wmchange">Change text</button><button id="wmmove">Move it</button><button id="wmtop">Put in top right</button></div>
 <p id="wmedit" hidden><input id="wmtext" maxlength="60" aria-label="Watermark text" style="width:min(320px,100%)"> <button id="wmsave" class="main">Save text</button></p>
-<p>Drag the text to where you want it.</p>
+<p id="wmhint">Locked in place, so touching it won’t move it.</p>
 <label>Text preset<br><select id="wmstyle"><option value="sxven">SXVEN see-through</option><option value="box">Rubik with black background</option><option value="invert">Inverted capitals</option></select></label>
 <label>Size<br><input type="range" id="wmsize" min="3" max="100" value="15"></label>
 <label>Opacity<br><input type="range" id="wmfade" min="5" max="100" value="70"></label>
@@ -3543,6 +3543,7 @@ try{
     localStorage.setItem('markRight','1');
   }
   if(!localStorage.getItem('markCorner')){if(wm){wm.corner=true;keepOverlay()}localStorage.setItem('markCorner','1')}
+  if(!localStorage.getItem('markLocked')){if(wm){wm.corner=true;keepOverlay()}localStorage.setItem('markLocked','1')}
 }catch(e){wm=freshMark()}
 showOverlay();
 $('wmsize').oninput=$('wmfade').oninput=()=>{if(!wm)return;wm.size=+$('wmsize').value;wm.fade=+$('wmfade').value;drawOverlay();keepOverlay()};
@@ -3550,7 +3551,16 @@ const moveOverlay=e=>{
   const r=$('wmview').getBoundingClientRect(), fit=v=>Math.max(0,Math.min(1,v));
   wm.corner=false;wm.x=fit((e.clientX-r.left)/r.width);wm.y=fit((e.clientY-r.top)/r.height);drawOverlay();
 };
-$('wmview').onpointerdown=e=>{$('wmview').setPointerCapture(e.pointerId);moveOverlay(e)};
+// it only moves after "Move it", so scrolling past can't knock it out of place
+let moving=false;
+function setMoving(on){
+  moving=on;$('wmview').style.touchAction=on?'none':'';$('wmview').style.cursor=on?'move':'';
+  $('wmmove').textContent=on?'Done moving':'Move it';
+  $('wmhint').textContent=on?'Drag the text to where you want it, then tap Done moving.':'Locked in place, so touching it won’t move it.';
+}
+$('wmmove').onclick=()=>setMoving(!moving);
+$('wmtop').onclick=()=>{setMoving(false);if(wm){wm.corner=true;wm.x=freshMark().x;wm.y=freshMark().y;drawOverlay();keepOverlay()}};
+$('wmview').onpointerdown=e=>{if(!moving)return;$('wmview').setPointerCapture(e.pointerId);moveOverlay(e)};
 $('wmview').onpointermove=e=>{if($('wmview').hasPointerCapture(e.pointerId))moveOverlay(e)};
 $('wmview').onpointerup=keepOverlay;
 $('wmstyle').onchange=()=>{if(wm){wm.style=$('wmstyle').value;drawOverlay();keepOverlay()}};
