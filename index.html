@@ -2387,13 +2387,13 @@ async function findWords(audio){
 function group(words,size){
   const out=[];let cur;
   words.forEach(w=>{
-    if(cur&&cur.n<size&&(cur.text+' '+w.text).length<=22&&w.a-cur.b<.9&&!/[.!?]$/.test(cur.text)){cur.text+=' '+w.text;cur.b=w.b;cur.n++}
+    if(cur&&cur.n<size&&(cur.text+' '+w.text).length<=22&&w.a-cur.b<.5&&!/[.!?]$/.test(cur.text)){cur.text+=' '+w.text;cur.b=w.b;cur.n++}
     else out.push(cur={...w,n:1});
   });
   // rather than three and then one on its own, make it two and two
   for(let i=1;i<out.length;i++){
     const one=out[i], before=out[i-1];
-    if(one.n!==1||before.n!==3||one.a-before.b>=.9||/[.!?]$/.test(before.text))continue;
+    if(one.n!==1||before.n!==3||one.a-before.b>=.5||/[.!?]$/.test(before.text))continue;
     const last=words[words.findIndex(w=>w.a>=one.a)-1], parts=before.text.split(' '), moved=parts.pop();
     if(!last||(moved+' '+one.text).length>22)continue;
     before.text=parts.join(' ');before.n=2;before.b=last.a;
@@ -2490,21 +2490,31 @@ function caption(text,font,g,cv,spoken){
   return {x:(x-w/2)/cv.width,y:(y-h/2)/cv.height,w:w/cv.width,h:h/cv.height};
 }
 
-// find where the voice really starts, since the speech tool often reports it late
+// put each line where the voice really starts: the speech tool can report a word early or late
 function timed(lines,audio,voice,from,to,early){
   const d=voice||audio.getChannelData(0), n=Math.floor(audio.sampleRate*.02), step=n/audio.sampleRate, loud=[];
   for(let i=0;i+n<=d.length;i+=n){let v=0;for(let j=i;j<i+n;j++)v+=d[j]*d[j];loud.push(Math.sqrt(v/n))}
   const quiet=[...loud].sort((x,y)=>x-y)[Math.floor(loud.length*.95)]*.15||0;
-  const out=[];let prevEnd=0, prevStart=0;
+  // moments where sound begins after a real pause (0.12s or more, so not the gap inside a word)
+  const onsets=[];let gap=6;
+  loud.forEach((v,i)=>{if(v<=quiet)return void gap++;if(gap>=6&&(i+1>=loud.length||loud[i+1]>quiet))onsets.push(i*step);gap=0});
+  const out=[];let prevEnd=0, prevStart=-1;
   lines.forEach(c=>{
-    let i=Math.max(0,Math.min(loud.length-1,Math.floor(c.a/step)));
-    if(loud[i]>quiet){
-      // already talking: step back to the pause before it (at most 0.6s)
-      const floor=Math.max(0,prevEnd,c.a-.6);let j=i, gap=0;
-      while(j>0&&(j-1)*step>=floor&&gap<3){j--;if(loud[j]>quiet){i=j;gap=0}else gap++}
-    }else while(i<loud.length-1&&loud[i]<=quiet&&i*step<c.b-.1)i++;
-    const a=Math.max(prevStart,i*step-early,0);
-    out.push({text:c.text,a:from+a});prevStart=a+.1;prevEnd=c.b;
+    const talking=loud[Math.max(0,Math.min(loud.length-1,Math.floor(c.a/step)))]>quiet;
+    const free=t=>t>prevStart+.15&&t>prevEnd-.2;
+    let at;
+    if(!talking){
+      // reported during silence: wait for the voice
+      at=onsets.find(t=>t>=c.a-.02&&t<c.b-.05);
+    }else{
+      // a pause just before means the line began there
+      at=onsets.filter(t=>free(t)&&t>=c.a-.8&&t<=c.a+.02).pop();
+      // still on the tail of the last line: the next start is the real one
+      if(at===undefined&&c.a<=prevEnd+.02)at=onsets.find(t=>t>c.a&&t<=c.a+.35);
+    }
+    // talking without a break: keep the speech tool's own time
+    const a=Math.max(prevStart+.1,(at??c.a)-early,0);
+    out.push({text:c.text,a:from+a});prevStart=a;prevEnd=c.b;
   });
   out.forEach((c,i)=>c.b=Math.max(c.a+.1,i+1<out.length?out[i+1].a:to));
   return out;
