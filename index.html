@@ -2458,7 +2458,7 @@ function letters(g,text,x,y){
     g.beginPath();g.rect(left,top,w*.33,h);g.rect(left,top,w,h*.25);g.rect(left,top+h*.39,w*.95,h*.22);g.rect(left,top+h*.75,w,h*.25);g.fill();
   });
 }
-function caption(text,font,g,cv){
+function caption(text,font,g,cv,spoken){
   const style=$('capstyle').value, look=textStyles[style]||textStyles.box;
   let weight=600;
   if(look.invert)font='Oswald, "Arial Narrow", Impact, sans-serif';
@@ -2469,7 +2469,7 @@ function caption(text,font,g,cv){
   g.save();if(look.invert)g.letterSpacing=2*k+'px';
   const sx=look.invert?1.4:1, sy=look.invert?.7:1;
   // a word on its own is very big; any line that would run off the picture is brought back in
-  if(!/\s/.test(text.trim()))size*=2.2;
+  if(spoken&&!/\s/.test(text.trim()))size*=2.2; // text added by hand stays the usual size
   set();while(g.measureText(text).width*sx>cv.width*.92&&size>24*k){size-=2*k;set()}
   const tw=g.measureText(text).width, w=(tw+size*.6)*sx, h=size*1.35*sy, x=cv.width*capPos.x, y=cv.height*capPos.y, mid=y+size*.04;
   g.textAlign='center';g.textBaseline='middle';
@@ -3815,7 +3815,7 @@ if(apple){
     x.drawImage(pv,(c.width-pv.videoWidth*sc)/2,(c.height-pv.videoHeight*sc)/2,pv.videoWidth*sc,pv.videoHeight*sc);
   }
   box=null;
-  if(line){shown=line;x.setTransform(.5,0,0,.5,0,0);box=caption(editing===line?$('edittext').value||' ':line.text,fontName(),x,{width:1920,height:1080})}
+  if(line){shown=line;x.setTransform(.5,0,0,.5,0,0);box=caption(editing===line?$('edittext').value||' ':line.text,fontName(),x,{width:1920,height:1080},line.auto)}
   if(grab&&grab.moved)guides(x,c.width,c.height);
 })();
 
@@ -4468,7 +4468,7 @@ async function makeEdit(attempt){
         if(hit!==undefined){g.fillStyle=`rgba(255,255,255,${.7*(1-Math.max(0,t-hit)/.12)})`;g.fillRect(0,0,cv.width,cv.height)}
         if(line){
           const mine=[capPos,$('capstyle').value];capPos=talk.pos;$('capstyle').value=talk.style;
-          caption(line.text,font,g,cv);[capPos,$('capstyle').value]=mine;
+          caption(line.text,font,g,cv,line.auto);[capPos,$('capstyle').value]=mine;
         }
         drawLyric(g,cv,lyric);
         watermark(g,cv);
