@@ -48,7 +48,7 @@
 #capblocks .blk{-webkit-touch-callout:none;top:64px;height:58px;line-height:58px}
 #track .blk{top:84px;height:56px;line-height:56px;touch-action:none}
 #capline{position:absolute;left:50%;top:0;width:3px;height:144px;margin-left:-1px;background:#fff;border-radius:2px;pointer-events:none;z-index:4}
-#captools{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+#captools{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:12px 0}
 #captools button{margin:0;padding:10px 2px;font-size:14px}
 #captools b{display:block;font-size:22px;line-height:28px}
 #captext,#lyrics{width:100%;box-sizing:border-box;font:inherit;font-size:20px;padding:12px;border-radius:10px;background:#111114;color:#fff;border:1px solid var(--line);margin-bottom:10px}
@@ -271,7 +271,7 @@ header h1::before{display:none}
 <div id="capbar"><span id="capclock"></span><button id="lyricplay" aria-label="Play">▶</button><span></span></div>
 <div id="capedit">
 <div id="caproll"><div id="capstrip"><div id="capshots"></div><div id="capblocks"></div></div></div><div id="capline"></div>
-<div id="captools"><button data-cap="add"><b>+</b>Add text</button><button data-cap="split"><b>✂</b>Split</button><button data-cap="edit"><b>✎</b>Edit</button><button data-cap="copy"><b>⧉</b>Duplicate</button><button data-cap="remove"><b>✕</b>Delete</button></div>
+<div id="captools"><button data-cap="add"><b>+</b>Add text</button><button data-cap="split"><b>✂</b>Split</button><button data-cap="edit"><b>✎</b>Edit</button><button data-cap="copy"><b>⧉</b>Duplicate</button><button data-cap="expand"><b>↔</b>Expand</button><button data-cap="remove"><b>✕</b>Delete</button></div>
 <div id="cappanel" class="card" hidden>
 <input id="captext" aria-label="Caption words" autocomplete="off" placeholder="Type the words">
 <div class="row"><label>Letters<br><select id="lyriccase"><option value="none">As typed</option><option value="upper">ALL CAPITALS</option><option value="lower">all small</option></select></label>
@@ -4299,7 +4299,7 @@ function drawBlocks(){
     if(c===capSel){d.classList.add('on');handle(c,d,'a');handle(c,d,'b')}
     return d;
   }));
-  ['edit','copy','remove'].forEach(k=>document.querySelector(`[data-cap=${k}]`).disabled=!capSel);
+  ['edit','copy','expand','remove'].forEach(k=>document.querySelector(`[data-cap=${k}]`).disabled=!capSel);
 }
 // Dragging. Only the caption being dragged changes: it stops at the ones either side and sticks to the white line.
 function capDrag(c,d,part,x0){
@@ -4456,6 +4456,12 @@ const capTools={
     else if(c.b-c.a<LEAST*2)return capSay('There’s no room here for a copy. Make the caption longer first.');
     else{const mid=(c.a+c.b)/2;d={text:c.text,a:mid,b:c.b};c.b=mid}
     words.blocks.push(d);capSel=d;capGo(d.a+.01);
+  },
+  // stretches to the start and end of the video, or as far as the captions either side
+  expand(){
+    const c=capSel, i=words.blocks.indexOf(c), a=words.blocks[i-1]?.b??0, b=words.blocks[i+1]?.a??lyricSpan();
+    if(c.a-a<.01&&b-c.b<.01)return capSay(a<.01&&lyricSpan()-b<.01?'This caption already fills the whole video.':'There’s no empty space around this caption. Delete or shorten the ones next to it first.');
+    c.a=Math.min(c.a,a);c.b=Math.max(c.b,b);
   },
   remove(){words.blocks=words.blocks.filter(c=>c!==capSel);capSel=null;$('cappanel').hidden=true}
 };
