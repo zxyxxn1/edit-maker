@@ -104,14 +104,17 @@ canvas{display:block;max-width:100%;background:#000;border-radius:8px}
 #stage #pc{position:relative;background:transparent}
 #note{width:min(420px,100%)}
 #clock{font-variant-numeric:tabular-nums;color:var(--soft)}
-#trackwrap{overflow-x:auto;background:#121216;border:1px solid var(--line);border-radius:8px;padding:0 28px 4px}
-#track{position:relative;height:188px;touch-action:none;user-select:none}
+#tlbox{position:relative}
+#trackwrap{display:flex;overflow-x:auto;overflow-y:hidden;background:#121216;border:1px solid var(--line);border-radius:8px;padding:0 0 4px;scrollbar-width:none;overscroll-behavior-x:contain}
+#trackwrap::-webkit-scrollbar{display:none}
+#trackwrap::before,#trackwrap::after{content:"";flex:0 0 50%}
+#track{position:relative;flex:0 0 auto;width:200%;height:188px;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #ruler{position:absolute;left:0;right:0;top:0;height:22px;border-bottom:1px solid var(--line);cursor:pointer}
 #ruler span{position:absolute;top:2px;font-size:10px;color:var(--soft);border-left:1px solid var(--line);padding-left:3px;height:18px}
 #film,#aud{position:absolute;left:0;width:100%;border-radius:0;cursor:pointer}
 #film{top:25px;height:52px}
 #aud{top:148px;height:36px;background:#0b2b30}
-#head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ff3b4a;z-index:5;pointer-events:none}
+#head{position:absolute;left:50%;top:0;bottom:4px;width:2px;margin-left:-1px;background:#ff3b4a;z-index:5;pointer-events:none}
 #head::before{content:"";position:absolute;left:-6px;top:0;width:14px;height:14px;background:#ff3b4a;border-radius:3px 3px 7px 7px}
 #head.snap{background:#ffe14d;box-shadow:0 0 6px #ffe14d}
 :focus-visible{outline:2px solid var(--hot)}
@@ -162,7 +165,7 @@ header h1::before{display:none}
 <p id="wmsay" aria-live="polite"></p>
 <div id="wmbox" hidden><canvas id="wmview" width="960" height="540" style="width:100%;max-width:560px;background:#22222a" aria-label="Watermark position"></canvas>
 <div class="row"><button id="wmchange">Change text</button><button id="wmmove">Move it</button><button id="wmtop">Put in top right</button></div>
-<p id="wmedit" hidden><input id="wmtext" maxlength="60" aria-label="Watermark text" style="width:min(320px,100%)"> <button id="wmsave" class="main">Save text</button></p>
+<p id="wmedit" hidden><input id="wmtext" maxlength="60" aria-label="Watermark text" style="width:min(320px,100%)"> <button id="wmsave" class="main" hidden>Save text</button></p>
 <p id="wmhint">Locked in place, so touching it won’t move it.</p>
 <label>Text preset<br><select id="wmstyle"><option value="sxven">SXVEN see-through</option><option value="box">Rubik with black background</option><option value="invert">Inverted capitals</option></select></label>
 <label>Size<br><input type="range" id="wmsize" min="3" max="100" value="15"></label>
@@ -200,25 +203,25 @@ header h1::before{display:none}
 <div class="card">
 <canvas id="pc" width="960" height="540"></canvas>
 <div class="row"><button id="play" class="main">Play / Pause</button><span id="clock"></span></div>
-<input type="range" id="seek" step="0.01" style="width:100%" aria-label="Position in video">
+<input type="range" id="seek" step="0.01" aria-label="Position in video" hidden>
 </div>
 <div class="card">
 <div class="row">
 <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">←</button><button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">→</button>
 <button id="newtext">Add text</button><button id="split" title="S">Split</button><button id="dup">Duplicate</button><button id="deltext" title="Delete key">Delete</button><button id="edittap" class="main" hidden>Edit text</button>
-<label style="margin:0 0 0 auto">Zoom <input type="range" id="zoomt" min="1" max="6" step="0.5" value="1"></label>
+<label style="margin:0 0 0 auto">Zoom <input type="range" id="zoomt" min="1" max="12" step="0.5" value="2"></label>
 </div>
-<p id="editrow" hidden><input id="edittext" aria-label="Change the text" style="width:min(420px,100%)"> <button id="editsave" class="main">Save text</button></p>
-<div id="trackwrap"><div id="track" aria-label="Timeline"><div id="ruler"></div><canvas id="film" width="1600" height="90"></canvas><canvas id="aud" width="1600" height="60"></canvas><div id="head"></div></div></div>
-<label id="panrow" hidden style="margin:10px 0 0">Slide to see the rest of the video<input type="range" id="pan" min="0" max="1000" value="0" style="width:100%;height:32px"></label>
-<p>Tap the video strip for the video buttons, or a text box for the text buttons. Drag text near the red line and it snaps.</p>
+<p id="editrow" hidden><input id="edittext" aria-label="Change the text" style="width:min(420px,100%)"> <button id="editsave" class="main" hidden>Save text</button></p>
+<div id="tlbox"><div id="trackwrap"><div id="track" aria-label="Timeline"><div id="ruler"></div><canvas id="film" width="1600" height="90"></canvas><canvas id="aud" width="1600" height="60"></canvas></div></div><div id="head"></div></div>
+<p>Swipe the timeline to move through the video, and pinch to zoom. Tap the video strip or a text box for its buttons.</p>
 
 </div>
 <div class="cards">
 <div class="card"><h3>Cut</h3><div class="row"><button id="setA">Start cut here</button><button id="setB">End cut here</button><button id="reset">Undo cut</button></div>
 <p id="trimsay"></p><div class="row"><button id="finish">Finish</button><button id="savecut" hidden>Save finished clip</button></div><p id="donesay" aria-live="polite"></p></div>
 <div class="card"><h3>Text presets</h3><select id="capstyle" aria-label="Text presets"><option value="box">Rubik with black background</option><option value="invert">Inverted capitals</option><option value="sxven">SXVEN see-through</option></select><div class="row"><button id="speak">Make text from speech</button><button id="unspeak" hidden>Remove text</button></div><label>Show text earlier by (seconds)<br><input type="number" id="lead" min="0" max="1" step="0.05" style="width:90px"></label>
-<p id="speaksay" aria-live="polite"></p></div>
+<p id="speaksay" aria-live="polite"></p>
+<div id="fixbox" hidden><label>Wrong words? Fix them here and the timing stays.<br><textarea id="allwords" rows="5" style="width:100%;box-sizing:border-box;font:inherit;font-size:17px;padding:10px;border-radius:10px;background:#111114;color:#fff;border:1px solid var(--line)"></textarea></label></div></div>
 <div class="card"><h3>Remove from sound</h3><select id="iso" aria-label="Voice isolation"><option value="off">Remove nothing</option><option value="voice">Remove background noise</option><option value="music">Remove speech</option></select><p id="isosay" aria-live="polite"></p></div>
 </div>
 <div id="textstuff" hidden>
@@ -2328,25 +2331,38 @@ function speechWorker(){
   onmessage=async e=>{
     try{
       const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
-      if(!self.speech){
+      // one load, shared by the early warm-up and the real request
+      self.loading||=(async()=>{
         let error;
         for(const name of e.data.models){
           try{
-            self.speech=await pipeline('automatic-speech-recognition',name,{dtype:{encoder_model:'fp32',decoder_model_merged:'q4'},
-              progress_callback:p=>{if(p.status==='progress')postMessage({progress:Math.round(p.progress)})}});break;
+            return await pipeline('automatic-speech-recognition',name,{dtype:{encoder_model:'fp32',decoder_model_merged:'q4'},
+              progress_callback:p=>{if(p.status==='progress')postMessage({progress:Math.round(p.progress)})}});
           }catch(err){error=err}
         }
-        if(!self.speech)throw error;
-      }
+        throw error;
+      })().catch(err=>{self.loading=null;throw err});
+      const speech=await self.loading;
+      if(e.data.warm)return;
       postMessage({listening:true});
-      const r=await self.speech(e.data.data,e.data.options);
+      const r=await speech(e.data.data,e.data.options);
       postMessage({chunks:r.chunks});
-    }catch(err){postMessage({error:String(err&&err.message||err)})}
+    }catch(err){if(!e.data.warm)postMessage({error:String(err&&err.message||err)})}
   };
 }
+function speechTool(){
+  if(!listener){
+    listener=new Worker(URL.createObjectURL(new Blob(['(',speechWorker.toString(),')()'],{type:'text/javascript'})),{type:'module'});
+    listener.onerror=()=>{listener?.terminate();listener=null};
+  }
+  return listener;
+}
+// an iPad doesn't have the memory for the bigger speech model
+const speechModels=()=>(apple?['base','tiny']:['small','base']).map(n=>`onnx-community/whisper-${n}_timestamped`);
+const warmSpeech=()=>{try{speechTool().postMessage({warm:true,models:speechModels()})}catch(e){console.warn(e)}};
 function listen(data,models,options,say){
   return new Promise((ok,no)=>{
-    listener||=new Worker(URL.createObjectURL(new Blob(['(',speechWorker.toString(),')()'],{type:'text/javascript'})),{type:'module'});
+    speechTool();
     const stop=m=>{listener.terminate();listener=null;no(new Error(m))};
     listener.onmessage=e=>{
       const d=e.data;
@@ -2362,8 +2378,7 @@ async function findWords(audio){
   const rate=16000, off=new OfflineAudioContext(1,Math.ceil(audio.duration*rate),rate), n=off.createBufferSource();
   n.buffer=audio;n.connect(off.destination);n.start();
   const data=(await off.startRendering()).getChannelData(0);
-  // an iPad doesn't have the memory for the bigger speech model
-  const models=(apple?['base','tiny']:['small','base']).map(n=>`onnx-community/whisper-${n}_timestamped`);
+  const models=speechModels();
   const options={language:'english',task:'transcribe',return_timestamps:'word',chunk_length_s:30};
   const say=t=>{$('speaksay').textContent=$('capsay').textContent=t};
   const r={chunks:await listen(data,models,options,say)};
@@ -2372,9 +2387,18 @@ async function findWords(audio){
 function group(words,size){
   const out=[];let cur;
   words.forEach(w=>{
-    if(cur&&cur.n<size&&(cur.text+' '+w.text).length<=18&&w.a-cur.b<.6&&!/[.!?]$/.test(cur.text)){cur.text+=' '+w.text;cur.b=w.b;cur.n++}
+    if(cur&&cur.n<size&&(cur.text+' '+w.text).length<=22&&w.a-cur.b<.9&&!/[.!?]$/.test(cur.text)){cur.text+=' '+w.text;cur.b=w.b;cur.n++}
     else out.push(cur={...w,n:1});
   });
+  // rather than three and then one on its own, make it two and two
+  for(let i=1;i<out.length;i++){
+    const one=out[i], before=out[i-1];
+    if(one.n!==1||before.n!==3||one.a-before.b>=.9||/[.!?]$/.test(before.text))continue;
+    const last=words[words.findIndex(w=>w.a>=one.a)-1], parts=before.text.split(' '), moved=parts.pop();
+    if(!last||(moved+' '+one.text).length>22)continue;
+    before.text=parts.join(' ');before.n=2;before.b=last.a;
+    one.text=moved+' '+one.text;one.a=last.a;one.n=2;
+  }
   return out;
 }
 let capPos={x:.5,y:.5}, custom=false;
@@ -2398,7 +2422,7 @@ function fits(text){
 }
 function tidied(list){
   return list.flatMap(c=>{
-    const words=c.text.trim().split(/\s+/), max=c.auto?1:2; // captions made from speech show one word at a time
+    const words=c.text.trim().split(/\s+/), max=3; // up to three words at a time
     if(c===editing||words.length<2||(words.length<=max&&fits(c.text)))return [c];
     const groups=[];
     words.forEach(w=>{const last=groups[groups.length-1];if(last&&last.length<max&&fits(last.join(' ')+' '+w))last.push(w);else groups.push([w])});
@@ -2444,7 +2468,9 @@ function caption(text,font,g,cv){
   let size=(look.invert?100:100*inverted/capHeight(g,font,weight))*k;const set=()=>g.font=`${weight} ${size}px ${font}`;
   g.save();if(look.invert)g.letterSpacing=2*k+'px';
   const sx=look.invert?1.4:1, sy=look.invert?.7:1;
-  set();while(!/\s/.test(text.trim())&&g.measureText(text).width*sx>cv.width*.95&&size>24*k){size-=2*k;set()}
+  // a word on its own is very big; any line that would run off the picture is brought back in
+  if(!/\s/.test(text.trim()))size*=2.2;
+  set();while(g.measureText(text).width*sx>cv.width*.92&&size>24*k){size-=2*k;set()}
   const tw=g.measureText(text).width, w=(tw+size*.6)*sx, h=size*1.35*sy, x=cv.width*capPos.x, y=cv.height*capPos.y, mid=y+size*.04;
   g.textAlign='center';g.textBaseline='middle';
   if(look.sxven){
@@ -3067,7 +3093,7 @@ $('intro').onchange=async()=>{
   if(!chosen)return;
   const file=await playable(chosen);
   if(!file||no!==introNo)return;
-  introFile=file;$('trim').hidden=false;
+  introFile=file;$('trim').hidden=false;warmSpeech();
   pv.src=URL.createObjectURL(file);
   pv.onloadedmetadata=()=>{trimA=0;trimB=pv.duration;$('seek').min=0;$('seek').max=pv.duration;$('seek').value=0;pv.currentTime=.01;trimSay()};
   $('capsay').textContent='';
@@ -3127,8 +3153,37 @@ $('gone2').onclick=()=>{
   $('secondsay').textContent='Second intro removed.';
 };
 const clock=t=>t.toFixed(1)+'s';
+function showWords(){
+  $('fixbox').hidden=!captions.length;
+  if(document.activeElement!==$('allwords'))$('allwords').value=captions.map(c=>c.text).join(' ');
+}
+// line the new words up with the old ones, so each keeps the moment it was said
+function fixWords(typed){
+  const fresh=typed.split(/\s+/).filter(Boolean), old=captions.flatMap((c,i)=>c.text.split(/\s+/).filter(Boolean).map(w=>({w,i})));
+  if(!fresh.length||!old.length)return;
+  const plain=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const n=old.length, m=fresh.length, best=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)best[i][j]=plain(old[i].w)===plain(fresh[j])?best[i+1][j+1]+1:Math.max(best[i+1][j],best[i][j+1]);
+  const pairs=[];
+  for(let i=0,j=0;i<n&&j<m;){
+    if(plain(old[i].w)===plain(fresh[j]))pairs.push([i++,j++]);
+    else if(best[i+1][j]>=best[i][j+1])i++;else j++;
+  }
+  const texts=captions.map(()=>[]);let lastI=-1, lastJ=-1;
+  [...pairs,[n,m]].forEach(([i,j])=>{
+    // the changed words between two that match share the places of the ones they replace
+    const gone=old.slice(lastI+1,i), added=fresh.slice(lastJ+1,j);
+    added.forEach((w,k)=>{const at=gone.length?gone[Math.floor(k*gone.length/added.length)].i:old[Math.max(0,lastI)].i;texts[at].push(w)});
+    if(i<n)texts[old[i].i].push(fresh[j]);
+    lastI=i;lastJ=j;
+  });
+  captions=captions.flatMap((c,i)=>texts[i].length?[{...c,text:texts[i].join(' ')}]:[]);
+  selected=null;drawn='';tidy();listCaptions();
+}
+$('allwords').onblur=()=>{if($('allwords').value.trim()!==captions.map(c=>c.text).join(' '))fixWords($('allwords').value)};
 function listCaptions(){
   captions.sort((x,y)=>x.a-y.a);
+  showWords();
   $('caplist').replaceChildren(...captions.map(c=>{
     const li=document.createElement('li'), text=document.createElement('input'), when=document.createElement('span');
     const button=(label,act)=>{const b=document.createElement('button');b.textContent=label;b.onclick=act;return b};
@@ -3159,7 +3214,7 @@ $('auto').onclick=()=>{
     try{
       const found=await findWords(await soundOf(file));
       if(no!==introNo)return;
-      captions=captions.filter(c=>!c.auto).concat(group(found,1).map(c=>({text:c.text,a:c.a,b:c.b,auto:true})));
+      captions=captions.filter(c=>!c.auto).concat(group(found,3).map(c=>({text:c.text,a:c.a,b:c.b,auto:true})));
       listCaptions();
       $('capsay').textContent=found.length?'Done. You can edit the captions below.':'No speech found.';
     }catch(e){if(no===introNo)$('capsay').textContent='Captions failed: '+e.message}
@@ -3291,7 +3346,7 @@ async function heard(file,from,to){
   const found=await findWords(part);
   const voice=await speechOnly(part.getChannelData(0)).catch(()=>null);
   lead=+$('lead').value;
-  return timed(group(found,1),part,voice,from,to,lead).map(c=>({...c,auto:true}));
+  return timed(group(found,3),part,voice,from,to,lead).map(c=>({...c,auto:true}));
 }
 let lead=0;
 $('lead').value=lead;
@@ -3300,7 +3355,7 @@ $('lead').onchange=()=>{
   const now=Math.max(0,Math.min(1,+$('lead').value||0)), by=now-lead;lead=now;$('lead').value=now;
   captions.forEach((c,i)=>{c.a=Math.max(trimA,c.a-by);c.b=Math.max(c.a+.1,i===captions.length-1?c.b:c.b-by)});
 };
-$('unspeak').onclick=()=>{introTexted=true;captions=[];$('caps').checked=false;$('unspeak').hidden=$('timing').hidden=true;$('speaksay').textContent=''};
+$('unspeak').onclick=()=>{introTexted=true;captions=[];$('fixbox').hidden=true;$('caps').checked=false;$('unspeak').hidden=$('timing').hidden=true;$('speaksay').textContent=''};
 $('fontfile').onchange=async()=>{
   const file=$('fontfile').files[0];if(!file)return;
   try{const f=new FontFace('MyFont',await file.arrayBuffer());await f.load();document.fonts.add(f);custom=true}
@@ -3344,6 +3399,8 @@ const saveText=()=>{
   editing=null;$('editrow').hidden=true;listCaptions();
 };
 $('editsave').onclick=saveText;
+// putting the keyboard away is enough to save
+$('edittext').onblur=saveText;
 let selected=null, sliding=null, drawn='';
 const span=()=>[+$('seek').min, +$('seek').max||1];
 // the intro's video as a row of clips: split, deleted or repeated, in the order they play
@@ -3411,6 +3468,7 @@ const under=(e,el)=>document.elementsFromPoint(e.clientX,e.clientY).map(x=>x.clo
 function drawTrack(){
   const sig=JSON.stringify([span(),clips,piece,captions.map(c=>[c.text,c.a,c.b])]);
   if(sliding||sig===drawn)return;drawn=sig;
+  showWords();
   const long=lengthOf(pieces()), step=Math.max(.5,Math.ceil(long/(10*+$('zoomt').value)*2)/2);
   const marks=[];for(let t=0;t<long;t+=step){const m=document.createElement('span');m.textContent=(+t.toFixed(1))+'s';m.style.left=t/long*100+'%';marks.push(m)}
   $('ruler').replaceChildren(...marks);
@@ -3463,19 +3521,27 @@ function drawTrack(){
     $('track').append(el);
   }));
 }
-// click or drag the ruler, video strip or sound to move the red line
-const scrub=e=>{
-  const r=$('track').getBoundingClientRect(), [lo,hi]=span();
-  const spot=unsqueeze(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*lengthOf(pieces()));
-  atClip=spot.i;pv.currentTime=spot.t;$('seek').value=spot.t;
-};
-// a tap on the video strip chooses that clip, and brings up the buttons for it
+// swiping the timeline moves through the video; a tap on the video strip chooses that clip
 let press=null;
-$('track').onpointerdown=e=>{pv.pause();$('track').setPointerCapture(e.pointerId);press={x:e.clientX,id:e.target.id};scrub(e)};
+$('track').onpointerdown=e=>{
+  pv.pause();press={x:e.clientX,y:e.clientY,id:e.target.id,left:$('trackwrap').scrollLeft,moved:false};
+  if(e.pointerType==='mouse')$('track').setPointerCapture(e.pointerId);
+};
+$('track').onpointermove=e=>{
+  if(!press)return;
+  if(Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)press.moved=true;
+  // a finger scrolls by itself; a mouse has to be followed
+  if(press.moved&&e.pointerType==='mouse')$('trackwrap').scrollLeft=press.left-(e.clientX-press.x);
+};
+$('track').onpointercancel=()=>press=null;
 $('track').onpointerup=e=>{
-  if(press&&Math.abs(e.clientX-press.x)<6){
-    if(press.id==='film'){select(null);piece=atClip;drawn=''}
-    else if(press.id==='track'&&piece!==null){piece=null;drawn=''}
+  if(press&&!press.moved){
+    const r=$('track').getBoundingClientRect(), share=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+    if(press.id==='film'){const i=unsqueeze(share*lengthOf(pieces())).i;select(null);piece=i;drawn=''}
+    else{
+      if(press.id==='track'&&piece!==null){piece=null;drawn=''}
+      if(press.id!=='track')$('trackwrap').scrollLeft=share*r.width;
+    }
   }
   press=null;
 };
@@ -3534,19 +3600,39 @@ $('deltext').onclick=()=>{
   redoClips(list,next,list[next][0]+.001);piece=null;
   tell('Clip deleted. Use the back arrow if you want it back.');
 };
-// when zoomed in, a slider moves along the timeline, and it follows the red line
-const wrap=$('trackwrap'), hidden=()=>wrap.scrollWidth-wrap.clientWidth;
-const panShow=()=>{$('panrow').hidden=hidden()<2;$('pan').value=hidden()>0?wrap.scrollLeft/hidden()*1000:0};
-const showHead=()=>{
-  const x=percent(pv.currentTime)/100*$('track').offsetWidth;
-  if(x<wrap.scrollLeft+10||x>wrap.scrollLeft+wrap.clientWidth-30)wrap.scrollLeft=x-wrap.clientWidth*.3;
-};
+// the red line stays put and the timeline moves under it
 $('edittap').onclick=()=>{if(captions.includes(selected))openEditor(selected)};
-$('zoomt').oninput=()=>{$('track').style.width=$('zoomt').value*100+'%';drawn='';showHead();panShow()};
-$('pan').oninput=()=>{wrap.scrollLeft=$('pan').value/1000*hidden()};
-wrap.addEventListener('scroll',panShow);
-pv.addEventListener('timeupdate',()=>{if(!pv.paused)showHead()});
-$('seek').addEventListener('input',()=>requestAnimationFrame(showHead));
+$('zoomt').oninput=()=>{$('track').style.width=$('zoomt').value*100+'%';drawn=''};
+const wrap=$('trackwrap');
+let fingers=0, swipedAt=0, ownLeft=-1, wanted=null;
+// only one jump is asked of the video at a time, always the newest
+function goWanted(){
+  if(!wanted||pv.seeking)return;
+  atClip=wanted.i;pv.currentTime=wanted.t;$('seek').value=wanted.t;wanted=null;
+}
+pv.addEventListener('seeked',goWanted);
+wrap.addEventListener('scroll',()=>{
+  if(Math.abs(wrap.scrollLeft-ownLeft)<=1.5||!$('track').offsetWidth)return;
+  swipedAt=performance.now();pv.pause();
+  wanted=unsqueeze(wrap.scrollLeft/$('track').offsetWidth*lengthOf(pieces()));goWanted();
+},{passive:true});
+function follow(){
+  if(pv.paused&&(fingers||wanted||pv.seeking||performance.now()-swipedAt<250)){goWanted();return}
+  if(pv.seeking)return;
+  const x=percent(pv.currentTime)/100*$('track').offsetWidth;
+  if(Math.abs(wrap.scrollLeft-x)>1){wrap.scrollLeft=x;ownLeft=wrap.scrollLeft}
+}
+// two fingers zoom in and out
+let pinch=null;
+const apart=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+wrap.addEventListener('touchstart',e=>{fingers=e.touches.length;if(fingers===2){press=null;pinch={d:apart(e.touches),z:+$('zoomt').value}}},{passive:true});
+wrap.addEventListener('touchmove',e=>{
+  if(!pinch||e.touches.length!==2)return;
+  e.preventDefault();
+  const z=Math.round(Math.max(1,Math.min(12,pinch.z*apart(e.touches)/pinch.d))*2)/2;
+  if(z!==+$('zoomt').value){$('zoomt').value=z;$('zoomt').oninput()}
+},{passive:false});
+['touchend','touchcancel'].forEach(n=>wrap.addEventListener(n,e=>{fingers=e.touches.length;if(fingers<2)pinch=null;if(!fingers&&performance.now()-swipedAt<250)swipedAt=performance.now()},{passive:true}));
 
 // undo and redo
 let past=[], future=[];
@@ -3560,7 +3646,7 @@ function record(){
 function restore(text){
   const d=JSON.parse(text), cutChanged=d.trimA!==trimA||d.trimB!==trimB;
   captions=d.captions;capPos=d.capPos;clips=d.clips;piece=null;stripped='';trimA=d.trimA;trimB=d.trimB;selected=editing=null;$('editrow').hidden=true;
-  $('caps').checked=captions.length>0;$('unspeak').hidden=!captions.length;drawn='';
+  $('caps').checked=captions.length>0;$('unspeak').hidden=!captions.length;drawn='';showWords();
   trimSay();
   if(cutChanged){$('seek').min=0;$('seek').max=pv.duration;$('savecut').hidden=true;$('donesay').textContent='';trimSay()}
 }
@@ -3714,7 +3800,7 @@ if(apple){
   }
   if(clips)$('savecut').hidden=true;
   if(!pv.paused)$('seek').value=pv.currentTime;
-  tidy();record();drawTrack();tools();if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=squeeze(pv.currentTime).toFixed(2)+'s / '+lengthOf(pieces()).toFixed(2)+'s';
+  tidy();record();drawTrack();tools();if(!apple||pv.paused)drawStrips();follow();$('clock').textContent=squeeze(pv.currentTime).toFixed(2)+'s / '+lengthOf(pieces()).toFixed(2)+'s';
   const c=$('pc'), x=c.getContext('2d');
   const line=$('caps').checked&&captions.find(l=>pv.currentTime>=l.a&&pv.currentTime<l.b);
   x.setTransform(1,0,0,1,0,0);
@@ -4114,6 +4200,7 @@ const saveMark=()=>{
 $('wmtext').oninput=()=>{if(wm){wm.text=$('wmtext').value||' ';drawOverlay()}};
 $('wmtext').onkeydown=e=>{if(e.key==='Enter')saveMark()};
 $('wmsave').onclick=saveMark;
+$('wmtext').onblur=()=>{if(!$('wmedit').hidden)saveMark()};
 $('wmback').onclick=()=>{wm=freshMark();showOverlay();keepOverlay()};
 $('wmgone').onclick=()=>{wm=null;try{localStorage.removeItem('overlay')}catch(e){}drawOverlay()};
 
@@ -4163,6 +4250,8 @@ async function makeEdit(attempt){
   if(otherIntro&&dropAt!==null&&introLength()>dropAt+.05){
     $('msg').textContent=`Your two intros are ${introLength().toFixed(1)} seconds together, but only ${dropAt.toFixed(1)} seconds fit before the beat drop. Cut them shorter so both play in full.`;return;
   }
+  // the speech tool gives its memory back for the export
+  if(apple&&listener&&!$('speak').disabled&&!$('auto').disabled){listener.terminate();listener=null}
   const files=[...picked], song=songBuf?songFile:null; // the saved song counts too, not just one picked just now
   if(!files.length||!song){$('msg').textContent=!files.length?'Add your clips first.':songFile?'Your song is still loading. Try again in a few seconds.':'Add your song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
