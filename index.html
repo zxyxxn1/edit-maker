@@ -3276,7 +3276,7 @@ const scrub=e=>{
   const r=$('track').getBoundingClientRect(), [lo,hi]=span();
   pv.currentTime=Math.max(lo,Math.min(hi,lo+(e.clientX-r.left)/r.width*(hi-lo)));$('seek').value=pv.currentTime;
 };
-$('track').onpointerdown=e=>{pv.pause();select(null);$('track').setPointerCapture(e.pointerId);scrub(e)};
+$('track').onpointerdown=e=>{pv.pause();$('track').setPointerCapture(e.pointerId);scrub(e)};
 $('track').onpointermove=e=>{if($('track').hasPointerCapture(e.pointerId))scrub(e)};
 const addText=c=>{captions.push(c);captions.sort((x,y)=>x.a-y.a);$('caps').checked=true;$('unspeak').hidden=false};
 const room=a=>Math.min(span()[1],...captions.filter(c=>c.a>a).map(c=>c.a));
@@ -4295,11 +4295,11 @@ function drawBlocks(){
   $('capblocks').replaceChildren(...words.blocks.map(c=>{
     const d=document.createElement('div');d.className='blk';blkFill(d,c.text||'…');d.style.left=c.a*PPS+'px';d.style.width=(c.b-c.a)*PPS+'px';
     holdToMove(c,d);
-    d.onclick=()=>{if(d.dragged){d.dragged=false;return}if(capPlaying)capStop();capSel=c;capGo(Math.max(c.a+.01,Math.min(c.b-.01,capNow)));drawBlocks();if(!$('cappanel').hidden)openPanel()};
+    d.onclick=()=>{if(d.dragged){d.dragged=false;return}if(capPlaying)capStop();capSel=c;drawBlocks();if(!$('cappanel').hidden)openPanel()};
     if(c===capSel){d.classList.add('on');handle(c,d,'a');handle(c,d,'b')}
     return d;
   }));
-  ['split','edit','copy','remove'].forEach(k=>document.querySelector(`[data-cap=${k}]`).disabled=!capSel);
+  ['edit','copy','remove'].forEach(k=>document.querySelector(`[data-cap=${k}]`).disabled=!capSel);
 }
 // Dragging. Only the caption being dragged changes: it stops at the ones either side and sticks to the white line.
 function capDrag(c,d,part,x0){
@@ -4362,11 +4362,12 @@ function capGo(t,scrolled){
   $('capclock').textContent=`${capNow.toFixed(1)}s / ${lyricSpan().toFixed(1)}s`;
   capLine(capNow);capVideo();
 }
+// tapping an empty bit of the strip lets go of the chosen box
+$('caproll').onclick=e=>{if(!e.target.closest('.blk')&&capSel){closePanel();capSel=null;drawBlocks()}};
 $('caproll').onscroll=()=>{
   const x=$('caproll').scrollLeft;
   if(capPlaying||$('capview').hidden||Math.abs(x-ownScroll)<1.5)return;
   ownScroll=-1;capGo(x/PPS,true);
-  const c=blockAt(capNow)||null;if(c!==capSel){capSel=c;drawBlocks();if(!$('cappanel').hidden){if(c)openPanel();else closePanel()}}
 };
 ['pointerdown','wheel'].forEach(k=>$('caproll').addEventListener(k,()=>{if(capPlaying)capStop();ownScroll=-1},{passive:true}));
 // two video players take turns: while one plays, the other gets the next shot ready
@@ -4409,7 +4410,7 @@ $('lyricplay').onclick=async()=>{
     if(!capPlaying)return;
     const t=p.currentTime-dropAt;
     if(p.paused||t>=lyricSpan()){capGo(p.paused?capNow:lyricSpan());capStop();return}
-    capGo(t);const c=blockAt(capNow)||null;if(c!==capSel){capSel=c;drawBlocks()}
+    capGo(t);
     requestAnimationFrame(step);
   })();
 };
@@ -4440,14 +4441,14 @@ const capTools={
     const c={text:'',...capRoom(capNow)};words.blocks.push(c);capSel=c;drawBlocks();capGo(c.a+.01);openPanel();$('captext').focus();
   },
   split(){
-    const c=capSel; // both halves keep all the words
+    const here=blockAt(capNow), c=here||capSel; // the one at the white line; both halves keep all the words
     if(c.b-c.a<LEAST*2)return capSay('This caption is too short to split.');
     // at the line if it is well inside the caption, otherwise halfway
     const t=capNow-c.a>=LEAST&&c.b-capNow>=LEAST?capNow:(c.a+c.b)/2;
     words.blocks.push({text:c.text,a:t,b:c.b});c.b=t;
-    capGo(Math.min(capNow,t-.01));
+    capSel=c;
   },
-  edit(){openPanel();$('captext').focus()},
+  edit(){const c=capSel;if(capNow<c.a||capNow>=c.b)capGo(capNow<c.a?c.a+.01:c.b-.01);openPanel();$('captext').focus()},
   copy(){
     const c=capSel, next=words.blocks[words.blocks.indexOf(c)+1], room=(next?next.a:lyricSpan())-c.b;
     let d;
@@ -4462,7 +4463,7 @@ document.querySelectorAll('[data-cap]').forEach(b=>b.onclick=()=>{
   const kind=b.dataset.cap;
   if(capPlaying)capStop();
   if(kind!=='edit'&&kind!=='remove')closePanel();
-  if(kind!=='add'&&!capSel)return;
+  if(kind!=='add'&&!capSel&&!(kind==='split'&&blockAt(capNow)))return;
   capSay('');capTools[kind]();
   if(kind!=='add')keepWords();
   drawBlocks();capLine(capNow);
