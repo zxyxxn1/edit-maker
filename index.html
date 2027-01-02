@@ -260,7 +260,7 @@ header h1::before{display:none}
 <div class="page" id="page-song" hidden>
 <div class="head"><button id="songback">← Back</button><h2 id="songtitle">Song</h2></div>
 <div id="songlist">
-<button id="newsong" class="main">+ Add a new song</button>
+<button id="newsong" class="main">+ Add a new song</button> <button id="songopen">Open a song file</button><input type="file" id="songpack" hidden>
 <p id="listsay" aria-live="polite"></p>
 <div id="songcards"></div>
 <input type="file" id="songpicture" accept="image/*" hidden>
@@ -2774,7 +2774,7 @@ async function listSongs(){
     if(rec.image)cover.style.backgroundImage=`url(${rec.image})`;
     box.append(cover,title,make('small','',cur?.id===rec.id?'In use now':rec.drop===null?'Beat drop not set yet':`${rec.words?.blocks?.length||0} captions saved`));
     use.setAttribute('aria-label','Use '+rec.title);use.onclick=()=>pickSong(rec);
-    const menu=make('div','menu'), name=make('button','','Change name'), picture=make('button','','Change icon'), bin=make('button','','Delete');
+    const menu=make('div','menu'), name=make('button','','Change name'), picture=make('button','','Change icon'), send=make('button','','Send to another device'), bin=make('button','','Delete');
     menu.hidden=true;bin.style.color='#ff6b76';dots.setAttribute('aria-label','Options for '+rec.title);
     dots.onclick=()=>{const was=menu.hidden;closeMenus();menu.hidden=!was};
     name.onclick=()=>{
@@ -2789,7 +2789,8 @@ async function listSongs(){
       if(cur?.id===rec.id){clearTimeout(later);later=null;songNo++;ready=false;cur=null;songFile=null;songBuf=null;dropAt=null;cutList=[];songLen=0;showSwitches();$('dropbox').hidden=true;$('songnow').textContent='';$('songpick').hidden=false;setWords(oldWords())}
       await shelf('readwrite',s=>{s.delete('d:'+rec.id);return s.delete('s:'+rec.id)});listSongs();
     };
-    menu.append(name,picture,bin);box.append(dots,menu,use);return box;
+    send.onclick=()=>{closeMenus();sendSong(rec.id)};
+    menu.append(name,picture,send,bin);box.append(dots,menu,use);return box;
   }));
 }
 $('songpicture').onchange=async()=>{
@@ -2803,6 +2804,68 @@ $('songpicture').onchange=async()=>{
   }catch(e){console.warn(e);$('listsay').textContent='That picture couldn’t be used. Try another one.'}
   URL.revokeObjectURL(url);
 };
+// ---- a song with everything saved about it, as one file: a mark, the length of the details, the details, then the sound ----
+const PACK='STUDIO7\n';
+async function packSong(id){
+  if(later&&cur?.id===id)await saveSong();
+  const [rec,data]=await Promise.all([shelf('readonly',s=>s.get('s:'+id)),shelf('readonly',s=>s.get('d:'+id))]);
+  if(!rec||!data)throw new Error('this song isn’t saved yet');
+  const info=new TextEncoder().encode(JSON.stringify(rec)), size=new DataView(new ArrayBuffer(4));size.setUint32(0,info.length);
+  const name=(rec.title.replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'Song')+'.studio7';
+  return new File([PACK,size.buffer,info,data],name,{type:'application/octet-stream'});
+}
+async function readPack(file){
+  const b=await file.arrayBuffer(), bad=()=>new Error('This isn’t a song file from Studio 7.');
+  if(b.byteLength<13||new TextDecoder().decode(b.slice(0,8))!==PACK)throw bad();
+  const n=new DataView(b).getUint32(8);if(12+n>=b.byteLength)throw bad();
+  let r;try{r=JSON.parse(new TextDecoder().decode(b.slice(12,12+n)))}catch(e){throw bad()}
+  // only take what a song should have
+  const num=(v,or)=>Number.isFinite(v)?v:or, text=v=>String(v??''), pick=(v,list)=>list.includes(v)?v:list[0], w=r.words||{};
+  const rec={id:text(r.id),title:text(r.title)||'Song',name:text(r.name)||'song',type:text(r.type),size:num(r.size,0),used:Date.now(),
+    drop:num(r.drop,null),end:num(r.end,1e9),cuts:(r.cuts||[]).filter(c=>Number.isFinite(c?.t)).map(c=>({t:c.t,on:c.on,mine:c.mine})),
+    words:{blocks:(w.blocks||[]).filter(c=>c?.b>c?.a).map(c=>({text:text(c.text),a:c.a,b:c.b})),case:pick(w.case,['none','upper','lower']),pos:pick(w.pos,['mid','low']),size:pick(w.size,['66','50','86'])},vol:{}};
+  if(/^data:image\/jpeg;base64,[\w+/=]+$/.test(r.image))rec.image=r.image;
+  if(['all','talk'].includes(r.vol?.duck))rec.vol.duck=r.vol.duck;
+  for(const k of ['songvol','clipvol'])if(Number.isFinite(+r.vol?.[k]))rec.vol[k]=text(r.vol[k]);
+  return {rec,data:b.slice(12+n)};
+}
+const listAsk=(say,...buttons)=>{
+  $('listsay').replaceChildren(say+' ',...buttons.map(([label,job])=>{const b=document.createElement('button');b.textContent=label;b.onclick=job;return b}));
+};
+async function sendSong(id){
+  $('listsay').textContent='Getting your song ready…';
+  try{
+    const file=await packSong(id);
+    if(apple&&navigator.canShare?.({files:[file]})){
+      const share=()=>navigator.share({files:[file]}).then(()=>{$('listsay').textContent='Done. On your other device, press “Open a song file” and choose it.'});
+      try{await share()}
+      catch(e){
+        if(e.name==='AbortError')$('listsay').textContent='Not sent.';
+        else listAsk('Your song is ready.',['Send it',()=>share().catch(()=>{$('listsay').textContent='Not sent.'})]);
+      }
+      return;
+    }
+    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    $('listsay').textContent=`Saved as “${file.name}” in your downloads. On your other device, press “Open a song file” and choose it.`;
+  }catch(e){console.error(e);$('listsay').textContent='That didn’t work: '+e.message}
+}
+async function takeSong(file){
+  $('listsay').textContent='Opening your song…';
+  try{
+    const {rec,data}=await readPack(file), list=await allSongs(), same=list.find(r=>r.name===rec.name&&r.size===rec.size);
+    const put=async id=>{
+      rec.id=id;
+      if(cur?.id===id){clearTimeout(later);later=null;ready=false;cur=null}
+      await shelf('readwrite',s=>{s.put(data,'d:'+id);return s.put(rec,'s:'+id)});
+      await openSong(rec);songView('list');$('listsay').textContent='';await listSongs();$('listsay').textContent=`“${rec.title}” is here, with its beats and captions.`;
+    };
+    const fresh=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6), safe=job=>()=>job().catch(e=>{console.error(e);$('listsay').textContent='That didn’t work: '+e.message});
+    if(same)listAsk(`You already have this song here, as “${same.title}”.`,['Replace it',safe(()=>put(same.id))],['Keep both',safe(()=>{rec.title+=' 2';return put(fresh())})]);
+    else await put(fresh());
+  }catch(e){console.error(e);$('listsay').textContent='That didn’t work: '+e.message}
+}
+$('songopen').onclick=()=>{$('songpack').value='';$('songpack').click()};
+$('songpack').onchange=()=>{const f=$('songpack').files[0];$('songpack').value='';if(f)takeSong(f)};
 $('newsong').onclick=()=>{$('song').value='';$('song').click()};
 ['duck','songvol','clipvol'].forEach(k=>$(k).addEventListener('change',remember));
 // the song used last is ready straight away; the one song kept by older versions moves into the list first
