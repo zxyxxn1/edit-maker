@@ -154,7 +154,6 @@ header h1::before{display:none}
 <button data-go="intro">1. Intro<small>Cut, add text, clean up sound</small></button>
 <button data-go="song">2. Song<small>Set the start, drop and end</small></button>
 <button data-go="clips">3. Clips<small>The shots after your intro</small></button>
-<button data-go="cover">Cover<small>A 9:16 4K picture of your character</small></button>
 </div>
 <div class="card"><h3>Watermark</h3>
 <button id="wmback" hidden>Add SXVEN watermark</button>
@@ -190,16 +189,6 @@ header h1::before{display:none}
   <button id="apply">Save note</button>
   <p id="said">Your settings and notes are remembered in this browser.</p>
 </details>
-</div>
-<div class="page" id="page-cover" hidden>
-<div class="head"><button data-go="">← Back</button><h2>Cover</h2></div>
-<div class="card">
-<p id="coversay" aria-live="polite"></p>
-<canvas id="coverview" width="2160" height="3840" hidden style="display:block;width:100%;max-width:300px;margin:0 auto;border-radius:10px" aria-label="Your cover"></canvas>
-<div class="row" id="coverpicks" style="justify-content:center"></div>
-<div class="row" id="coveract" style="justify-content:center"></div>
-<label>Use a different video<br><input type="file" id="coverfile" accept="video/*" multiple></label>
-</div>
 </div>
 <div class="page" id="page-intro" hidden>
 <div class="head"><button data-go="">← Back</button><h2>Intro</h2></div>
@@ -4255,145 +4244,11 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)freshen()}
 function go(k){
   $('home').hidden=!!k;$('player').pause();
   $('tomenu').style.visibility=k?'hidden':''; // inside a section there is only one back button
-  ['intro','clips','song','cover'].forEach(n=>$('page-'+n).hidden=n!==k);
-  if(k==='cover')coverOpen();
+  ['intro','clips','song'].forEach(n=>$('page-'+n).hidden=n!==k);
   if(!k)drawOverlay();
   if(k==='song')songView('list');
   if(k==='clips'&&shots.length)showShots(); // the beats may have changed
 }
-// ---- the cover: a tall picture of the character, taken from the videos ----
-const COVERTEXT='7 | SXVEN';
-let coverOwn=[], coverMade='', coverNo=0, coverBusy=false;
-const coverVideos=()=>coverOwn.length?coverOwn:[introFile,...picked].filter(Boolean);
-const coverKey=()=>coverVideos().map(f=>f.name+f.size).join('|')+'#'+people.filter(p=>p.on).length;
-function coverOpen(){
-  if(!coverVideos().length){$('coversay').textContent='Add your intro or clips first, or choose a video below.';return}
-  if(!coverBusy&&coverKey()!==coverMade)makeCover();
-}
-$('coverfile').onchange=async()=>{
-  const chosen=[...$('coverfile').files];$('coverfile').value='';if(!chosen.length)return;
-  const ready=[];$('coversay').textContent='Getting your video ready…';
-  for(const f of chosen){const r=await playable(f);if(r)ready.push(r)}
-  if(!ready.length){$('coversay').textContent='That video wouldn’t open.';return}
-  coverOwn=ready;makeCover();
-};
-const coverPlayer=()=>Object.assign(document.createElement('video'),{muted:true,preload:'auto',playsInline:true});
-// how crisp a face is: blurry frames have soft edges
-function sharpness(source,b){
-  const c=document.createElement('canvas');c.width=c.height=64;
-  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(source,b.x,b.y,b.width,b.height,0,0,64,64);
-  const d=x.getImageData(0,0,64,64).data;let sum=0;
-  for(let y=0;y<63;y++)for(let i=0;i<63;i++){const p=(y*64+i)*4;sum+=Math.abs(d[p+1]-d[p+5])+Math.abs(d[p+1]-d[p+257])}
-  return sum/(63*63*2);
-}
-async function makeCover(){
-  const no=++coverNo, files=coverVideos(), key=coverKey();coverBusy=true;
-  $('coverview').hidden=true;$('coverpicks').replaceChildren();$('coveract').replaceChildren();
-  const v=coverPlayer();
-  try{
-    $('coversay').textContent='Getting the face finder…';await loadFaces();
-    const found=[], each=Math.max(3,Math.min(30,Math.floor(48/files.length))), total=each*files.length;let done=0;
-    for(const file of files){
-      const url=URL.createObjectURL(file);
-      try{
-        await load(v,url);
-        for(let i=0;i<each;i++){
-          if(no!==coverNo)return;
-          const t=v.duration*(i+.5)/each;await seek(v,t);
-          const c=document.createElement('canvas');c.width=Math.min(640,v.videoWidth);c.height=Math.round(c.width*v.videoHeight/v.videoWidth);
-          c.getContext('2d').drawImage(v,0,0,c.width,c.height);
-          const raw=await faceapi.detectAllFaces(c,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.35})).withFaceLandmarks().withFaceDescriptors();
-          for(const r of raw){
-            const b=r.detection.box, h=b.height/c.height;
-            if(h<.06)continue;
-            found.push({file,t,d:r.descriptor,h,x:(b.x+b.width/2)/c.width,y:(b.y+b.height/2)/c.height,
-              score:Math.min(h,.6)*r.detection.score**2*(4+sharpness(c,b)),
-              thumb:thumb(c,Math.max(0,b.x-b.width*.2),Math.max(0,b.y-b.height*.25),b.width*1.4,b.height*1.5,90)});
-          }
-          $('coversay').textContent=`Looking for your character… ${Math.round(++done/total*100)}%`;
-        }
-      }catch(e){console.warn(e)}finally{URL.revokeObjectURL(url)}
-    }
-    if(no!==coverNo)return;
-    if(!found.length){$('coversay').textContent='No face found in these videos. Choose a different video below.';coverMade=key;return}
-    // the character picked on the Clips page, or else whoever is seen most
-    const alike=(a,b)=>faceapi.euclideanDistance(a,b)<.6;
-    const chosen=people.filter(p=>p.on);
-    let mine=found.filter(f=>chosen.some(p=>alike(p.d,f.d)));
-    if(!mine.length){
-      const groups=[];
-      for(const f of found){const g=groups.find(g=>alike(g[0].d,f.d));g?g.push(f):groups.push([f])}
-      const worth=g=>g.reduce((a,f)=>a+f.h,0);
-      mine=groups.sort((a,b)=>worth(b)-worth(a))[0];
-    }
-    const best=[];
-    for(const f of mine.sort((a,b)=>b.score-a.score)){
-      if(!best.some(o=>o.file===f.file&&Math.abs(o.t-f.t)<1))best.push(f);
-      if(best.length===5)break;
-    }
-    $('coverpicks').replaceChildren(...best.map((f,i)=>{
-      const b=document.createElement('button'), img=document.createElement('img');
-      img.src=f.thumb;img.alt='Picture '+(i+1);img.style.cssText='display:block;width:52px;border-radius:6px';
-      b.style.padding='4px';b.append(img);b.onclick=()=>drawCover(f,b);return b;
-    }));
-    coverMade=key;
-    await drawCover(best[0],$('coverpicks').firstChild);
-  }catch(e){console.error(e);if(no===coverNo)$('coversay').textContent='Couldn’t make the cover: '+e.message}
-  finally{v.removeAttribute('src');v.load();if(no===coverNo)coverBusy=false}
-}
-// black bars baked into the video are left out
-function picture(v){
-  const c=document.createElement('canvas');c.width=192;c.height=108;
-  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,192,108);
-  const d=x.getImageData(0,0,192,108).data;
-  const dark=(n,at)=>{for(let i=0;i<n;i++){const p=at(i)*4;if(d[p]+d[p+1]+d[p+2]>60)return false}return true};
-  let t=0,b=0,l=0,r=0;
-  while(t<27&&dark(192,i=>t*192+i))t++;
-  while(b<27&&dark(192,i=>(107-b)*192+i))b++;
-  while(l<48&&dark(108,i=>i*192+l))l++;
-  while(r<48&&dark(108,i=>i*192+191-r))r++;
-  const W=v.videoWidth, H=v.videoHeight, w=W*(192-l-r)/192, h=H*(108-t-b)/108;
-  return {x:W*l/192+w*(1-1/TRIM)/2,y:H*t/108+h*(1-1/TRIM)/2,w:w/TRIM,h:h/TRIM};
-}
-let drawNo=0;
-async function drawCover(f,button){
-  const no=++drawNo, v=coverPlayer(), url=URL.createObjectURL(f.file), cv=$('coverview'), g=cv.getContext('2d'), W=cv.width, H=cv.height;
-  $('coversay').textContent='Making your 4K cover…';$('coveract').replaceChildren();
-  [...$('coverpicks').children].forEach(b=>b.style.outline=b===button?'3px solid var(--hot)':'');
-  try{
-    await load(v,url);await seek(v,f.t);await document.fonts.load('800 96px Unbounded').catch(()=>{});
-    if(no!==drawNo)return;
-    const p=picture(v), fx=f.x*v.videoWidth, fy=f.y*v.videoHeight;
-    // a little closer when needed, so the face sits above the writing
-    const zoom=Math.max(1,Math.min(1.3,.68*p.h/Math.max(1,p.y+p.h-fy)));
-    let h=p.h/zoom, w=h*W/H;if(w>p.w){w=p.w;h=w*H/W}
-    const x=Math.max(p.x,Math.min(p.x+p.w-w,fx-w/2)), y=Math.max(p.y,Math.min(p.y+p.h-h,fy-h*.32));
-    g.globalAlpha=1;g.globalCompositeOperation='source-over';g.imageSmoothingQuality='high';
-    g.drawImage(v,x,y,w,h,0,0,W,H);
-    g.save();
-    g.font='800 100px Unbounded, "Arial Black", sans-serif';
-    const size=100*W*.74/g.measureText(COVERTEXT).width;
-    g.font=`800 ${size}px Unbounded, "Arial Black", sans-serif`;g.textAlign='left';g.textBaseline='alphabetic';
-    const left=(W-g.measureText(COVERTEXT).width)/2, base=H/2+size*.36, write=()=>letters(g,COVERTEXT,left,base);
-    g.fillStyle='#fff';g.shadowColor='rgba(0,0,0,.45)';g.shadowBlur=size*.25;g.globalAlpha=.55;write();
-    g.shadowColor='transparent';g.globalAlpha=.9;seeThrough(g,write);
-    g.restore();cv.hidden=false;
-    const blob=await new Promise(ok=>cv.toBlob(ok,'image/jpeg',.95));
-    if(no!==drawNo)return;
-    const file=new File([blob],'7 sxven cover.jpg',{type:'image/jpeg'});
-    let b;
-    if(apple&&navigator.canShare?.({files:[file]})){
-      b=Object.assign(document.createElement('button'),{textContent:'Save to Photos or share',className:'main'});
-      b.onclick=()=>navigator.share({files:[file]}).catch(()=>{});
-    }else{
-      b=Object.assign(document.createElement('a'),{textContent:'Download cover',href:URL.createObjectURL(blob),download:file.name});
-    }
-    $('coveract').replaceChildren(b);
-    $('coversay').textContent='Tap a face to try a different picture.';
-  }catch(e){console.error(e);if(no===drawNo)$('coversay').textContent='Couldn’t make the cover: '+e.message}
-  finally{v.removeAttribute('src');v.load();URL.revokeObjectURL(url)}
-}
-
 // ---- the song page: captions or beats ----
 let songAt='list';
 function songView(v,title){
