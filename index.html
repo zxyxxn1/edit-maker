@@ -221,7 +221,7 @@ header h1::before{display:none}
 <p id="trimsay"></p><div class="row"><button id="finish">Finish</button><button id="savecut" hidden>Save finished clip</button></div><p id="donesay" aria-live="polite"></p></div>
 <div class="card"><h3>Text presets</h3><select id="capstyle" aria-label="Text presets"><option value="box">Rubik with black background</option><option value="invert">Inverted capitals</option><option value="sxven">SXVEN see-through</option></select><div class="row"><button id="speak">Make text from speech</button><button id="unspeak" hidden>Remove text</button></div><label>Show text earlier by (seconds)<br><input type="number" id="lead" min="0" max="1" step="0.05" style="width:90px"></label>
 <p id="speaksay" aria-live="polite"></p>
-<div id="fixbox" hidden><label>Wrong words? Fix them here and the timing stays.<br><textarea id="allwords" rows="5" style="width:100%;box-sizing:border-box;font:inherit;font-size:17px;padding:10px;border-radius:10px;background:#111114;color:#fff;border:1px solid var(--line)"></textarea></label></div></div>
+<div id="fixbox" hidden><label><span id="fixlabel">Wrong words? Fix them here and the timing stays.</span><br><textarea id="allwords" rows="5" style="width:100%;box-sizing:border-box;font:inherit;font-size:17px;padding:10px;border-radius:10px;background:#111114;color:#fff;border:1px solid var(--line)"></textarea></label><div class="row"><button id="putwords" class="main">Put these words on the video</button></div></div></div>
 <div class="card"><h3>Remove from sound</h3><select id="iso" aria-label="Voice isolation"><option value="off">Remove nothing</option><option value="voice">Remove background noise</option><option value="music">Remove speech</option></select><p id="isosay" aria-live="polite"></p></div>
 </div>
 <div id="textstuff" hidden>
@@ -2423,7 +2423,7 @@ function fits(text){
 function tidied(list){
   return list.flatMap(c=>{
     const words=c.text.trim().split(/\s+/), max=3; // up to three words at a time
-    if(c===editing||words.length<2||(words.length<=max&&fits(c.text)))return [c];
+    if(c===editing||!c.auto||c.mine||words.length<2||(words.length<=max&&fits(c.text)))return [c];
     const groups=[];
     words.forEach(w=>{const last=groups[groups.length-1];if(last&&last.length<max&&fits(last.join(' ')+' '+w))last.push(w);else groups.push([w])});
     // each new block gets its share of the time, by how long its words are
@@ -3099,7 +3099,7 @@ const pv=document.createElement('video');pv.playsInline=true;pv.preload='auto';
 let job=Promise.resolve(), trimA=0, trimB=0, introNo=0;
 const trimSay=()=>$('trimsay').textContent=`Using ${lengthOf(clipsIn(trimA,trimB,clips)).toFixed(1)} seconds of this video.`;
 $('intro').onchange=async()=>{
-  const chosen=$('intro').files[0], no=++introNo;introTexted=false;clips=null;piece=null;atClip=0;captions=[];listCaptions();introFile=null;past=[];future=[];selected=editing=null;stripped='';drawn='';$('iso').value='off';pv.muted=false;$('isosay').textContent='';$('editrow').hidden=true;$('donesay').textContent='';$('speaksay').textContent='';$('savecut').hidden=true;$('unspeak').hidden=$('timing').hidden=true;$('caps').checked=false;$('trim').hidden=true;pv.pause();
+  const chosen=$('intro').files[0], no=++introNo;introTexted=false;waiting=null;clips=null;piece=null;atClip=0;captions=[];listCaptions();introFile=null;past=[];future=[];selected=editing=null;stripped='';drawn='';$('iso').value='off';pv.muted=false;$('isosay').textContent='';$('editrow').hidden=true;$('donesay').textContent='';$('speaksay').textContent='';$('savecut').hidden=true;$('unspeak').hidden=$('timing').hidden=true;$('caps').checked=false;$('trim').hidden=true;pv.pause();
   if(!chosen)return;
   const file=await playable(chosen);
   if(!file||no!==introNo)return;
@@ -3112,7 +3112,7 @@ let captions=[];
 // two intros share the one editor: the one not on screen waits in otherIntro
 let otherIntro=null, introAt=0, introTexted=false;
 const introBusy=()=>converting>0||['speak','auto','savecut'].some(id=>$(id).disabled);
-const stashIntro=()=>introFile?{file:introFile,trimA,trimB,clips,captions,past,future,texted:introTexted||captions.length>0,iso:$('iso').value,style:$('capstyle').value,pos:{...capPos},savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
+const stashIntro=()=>introFile?{file:introFile,trimA,trimB,clips,captions,past,future,waiting,texted:introTexted||captions.length>0,iso:$('iso').value,style:$('capstyle').value,pos:{...capPos},savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
 function introTabs(){
   const two=introAt===1||!!otherIntro;
   $('introtabs').hidden=!two;$('introcard').hidden=introAt===1;$('gone2').hidden=!two;
@@ -3121,7 +3121,7 @@ function introTabs(){
 }
 function showIntro(x){
   pv.pause();hush();
-  introFile=x.file;({trimA,trimB,clips,captions,past,future}=x);if(x.style)$('capstyle').value=x.style;if(x.pos)capPos={...x.pos};piece=null;atClip=0;introTexted=x.texted;
+  introFile=x.file;({trimA,trimB,clips,captions,past,future}=x);if(x.style)$('capstyle').value=x.style;if(x.pos)capPos={...x.pos};piece=null;atClip=0;introTexted=x.texted;waiting=x.waiting||null;
   selected=editing=null;stripped='';drawn='';lastPaint='';
   $('editrow').hidden=true;$('iso').value=x.iso;pv.muted=x.iso!=='off';$('isosay').textContent='';
   $('donesay').textContent=x.done||'';$('speaksay').textContent=x.say||'';$('savecut').hidden=!x.savecut;
@@ -3163,22 +3163,72 @@ $('gone2').onclick=()=>{
   $('secondsay').textContent='Second intro removed.';
 };
 const clock=t=>t.toFixed(1)+'s';
+// words that have been heard and are waiting to be checked before they go on the video
+let waiting=null;
 function showWords(){
-  $('fixbox').hidden=!captions.length;
-  if(document.activeElement!==$('allwords'))$('allwords').value=captions.map(c=>c.text).join(' ');
+  $('fixbox').hidden=!waiting&&!captions.length;
+  $('putwords').hidden=!waiting;
+  $('fixlabel').textContent=waiting?'Here are all the words. Change any, or add your own, then press the button.':'Wrong words? Fix them here and the timing stays.';
+  if(document.activeElement!==$('allwords'))$('allwords').value=waiting?waiting.text:captions.map(c=>c.text).join(' ');
 }
+$('allwords').oninput=()=>{if(waiting)waiting.text=$('allwords').value};
+const plain=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+// which of the old words are still there in the new ones, as [old,new] positions
+function matching(old,fresh){
+  const n=old.length, m=fresh.length, best=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)best[i][j]=plain(old[i])===plain(fresh[j])?best[i+1][j+1]+1:Math.max(best[i+1][j],best[i][j+1]);
+  const pairs=[];
+  for(let i=0,j=0;i<n&&j<m;){
+    if(plain(old[i])===plain(fresh[j]))pairs.push([i++,j++]);
+    else if(best[i+1][j]>=best[i][j+1])i++;else j++;
+  }
+  return pairs;
+}
+// give every word in the checked list a time: kept words keep theirs, new ones fit in around them
+function retimed(found,typed,long){
+  const fresh=typed.split(/\s+/).filter(Boolean), out=[];let lastI=-1, lastJ=-1;
+  [...matching(found.map(w=>w.text),fresh),[found.length,fresh.length]].forEach(([i,j])=>{
+    const gone=found.slice(lastI+1,i), added=fresh.slice(lastJ+1,j);
+    if(added.length){
+      const before=out[out.length-1], next=found[i], need=.25*added.length;
+      let a,b;
+      if(gone.length){a=gone[0].a;b=gone[gone.length-1].b}
+      else{
+        a=before?before.b:Math.max(0,(next?next.a:long)-need);
+        b=next?next.a:Math.min(long,a+need);
+        // no room between its neighbours: share the time of the word before
+        if(b-a<.1*added.length){
+          if(before){a=(before.a+before.b)/2;b=Math.max(before.b,a+.1*added.length);before.b=a}
+          else{b=a+need}
+        }
+      }
+      const total=added.join('').length;let at=a;
+      added.forEach(text=>{const from=at;at+=(b-a)*text.length/total;out.push({text,a:from,b:at})});
+    }
+    if(i<found.length)out.push({...found[i],text:fresh[j]});
+    lastI=i;lastJ=j;
+  });
+  return out;
+}
+$('putwords').onclick=()=>{
+  if(!waiting)return;
+  const w=waiting, words=retimed(w.found,w.text,w.part.duration);
+  if(!words.length){$('speaksay').textContent='Type some words first.';return}
+  lead=+$('lead').value;
+  const made=timed(group(words,3),w.part,w.voice,w.from,w.to,lead).map(c=>({...c,auto:true}));
+  waiting=null;
+  captions=captions.filter(c=>!c.auto).concat(cutText(made,clips)).sort((x,y)=>x.a-y.a);
+  selected=null;drawn='';
+  $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;
+  if(made.length){pv.currentTime=made[0].a+.01;$('seek').value=made[0].a}
+  listCaptions();
+  $('speaksay').textContent='Your words are on the video. Double-click the text to change it, or drag it to move it.';
+};
 // line the new words up with the old ones, so each keeps the moment it was said
 function fixWords(typed){
   const fresh=typed.split(/\s+/).filter(Boolean), old=captions.flatMap((c,i)=>c.text.split(/\s+/).filter(Boolean).map(w=>({w,i})));
   if(!fresh.length||!old.length)return;
-  const plain=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-  const n=old.length, m=fresh.length, best=Array.from({length:n+1},()=>new Array(m+1).fill(0));
-  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)best[i][j]=plain(old[i].w)===plain(fresh[j])?best[i+1][j+1]+1:Math.max(best[i+1][j],best[i][j+1]);
-  const pairs=[];
-  for(let i=0,j=0;i<n&&j<m;){
-    if(plain(old[i].w)===plain(fresh[j]))pairs.push([i++,j++]);
-    else if(best[i+1][j]>=best[i][j+1])i++;else j++;
-  }
+  const n=old.length, m=fresh.length, pairs=matching(old.map(o=>o.w),fresh);
   const texts=captions.map(()=>[]);let lastI=-1, lastJ=-1;
   [...pairs,[n,m]].forEach(([i,j])=>{
     // the changed words between two that match share the places of the ones they replace
@@ -3190,7 +3240,7 @@ function fixWords(typed){
   captions=captions.flatMap((c,i)=>texts[i].length?[{...c,text:texts[i].join(' ')}]:[]);
   selected=null;drawn='';tidy();listCaptions();
 }
-$('allwords').onblur=()=>{if($('allwords').value.trim()!==captions.map(c=>c.text).join(' '))fixWords($('allwords').value)};
+$('allwords').onblur=()=>{if(!waiting&&$('allwords').value.trim()!==captions.map(c=>c.text).join(' '))fixWords($('allwords').value)};
 function listCaptions(){
   captions.sort((x,y)=>x.a-y.a);
   showWords();
@@ -3337,12 +3387,12 @@ $('speak').onclick=()=>{
   say('Listening to your clip… the first time can take a few minutes.');
   job=(async()=>{
     try{
-      const made=await heard(file,from,to);
+      const got=await heard(file,from,to);
       if(no!==introNo)return;
-      captions=cutText(made,clips);
-      $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;
-      if(captions.length){pv.currentTime=captions[0].a+.01;$('seek').value=captions[0].a}
-      say(captions.length?'Text: '+captions.map(c=>c.text).join(' ')+'. Double-click the text on the video to change it, or drag it to move it.':'No speech found in this part.');
+      waiting={...got,text:got.found.map(w=>w.text).join(' ')};
+      showWords();
+      say(got.found.length?'Check the words below, then press “Put these words on the video”.':'No speech found. You can type the words below yourself.');
+      $('fixbox').scrollIntoView({behavior:'smooth',block:'nearest'});
     }catch(e){console.error(e);if(no===introNo)say('Couldn’t make text: '+e.message)}
     finally{$('speak').disabled=$('auto').disabled=false}
   })();
@@ -3355,8 +3405,7 @@ async function heard(file,from,to){
   for(let c=0;c<all.numberOfChannels;c++)part.copyToChannel(all.getChannelData(c).subarray(first,first+length),c);
   const found=await findWords(part);
   const voice=await speechOnly(part.getChannelData(0)).catch(()=>null);
-  lead=+$('lead').value;
-  return timed(group(found,3),part,voice,from,to,lead).map(c=>({...c,auto:true}));
+  return {found,part,voice,from,to};
 }
 let lead=0;
 $('lead').value=lead;
@@ -3365,7 +3414,7 @@ $('lead').onchange=()=>{
   const now=Math.max(0,Math.min(1,+$('lead').value||0)), by=now-lead;lead=now;$('lead').value=now;
   captions.forEach((c,i)=>{c.a=Math.max(trimA,c.a-by);c.b=Math.max(c.a+.1,i===captions.length-1?c.b:c.b-by)});
 };
-$('unspeak').onclick=()=>{introTexted=true;captions=[];$('fixbox').hidden=true;$('caps').checked=false;$('unspeak').hidden=$('timing').hidden=true;$('speaksay').textContent=''};
+$('unspeak').onclick=()=>{introTexted=true;waiting=null;captions=[];$('fixbox').hidden=true;$('caps').checked=false;$('unspeak').hidden=$('timing').hidden=true;$('speaksay').textContent=''};
 $('fontfile').onchange=async()=>{
   const file=$('fontfile').files[0];if(!file)return;
   try{const f=new FontFace('MyFont',await file.arrayBuffer());await f.load();document.fonts.add(f);custom=true}
@@ -3405,7 +3454,7 @@ $('pc').ondblclick=e=>{
 const saveText=()=>{
   if(!editing)return;
   const text=$('edittext').value.trim();
-  if(text)editing.text=text;else captions.splice(captions.indexOf(editing),1);
+  if(text){if(text!==editing.text)editing.mine=true;editing.text=text}else captions.splice(captions.indexOf(editing),1);
   editing=null;$('editrow').hidden=true;listCaptions();
 };
 $('editsave').onclick=saveText;
@@ -4257,6 +4306,7 @@ async function makeEdit(attempt){
   if($('speak').disabled||$('auto').disabled)$('msg').textContent='Finishing the captions…';
   await job;
   $('make').disabled=false;
+  if(waiting||otherIntro?.waiting){$('msg').textContent='Your words aren’t on the video yet. Go to the intro and press “Put these words on the video”.';return}
   if(otherIntro&&dropAt!==null&&introLength()>dropAt+.05){
     $('msg').textContent=`Your two intros are ${introLength().toFixed(1)} seconds together, but only ${dropAt.toFixed(1)} seconds fit before the beat drop. Cut them shorter so both play in full.`;return;
   }
