@@ -3375,8 +3375,11 @@ $('savecut').onclick=async()=>{
     const {out}=await task;
     if(no!==introNo)return;
     const name=file.name.replace(/( converted)?\.\w+$/,'')+' finished.mp4';
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out],{type:'video/mp4'}));a.download=name;a.click();
-    say('Saved to your Downloads.');shareButton($('donesay').parentNode,out,name);
+    // nothing is saved on its own: you choose with the button
+    const where=$('donesay').parentNode;shareButton(where,out,name);
+    if(where.querySelector('.share'))return say('Your clip is ready. Press the button below if you want to keep it.');
+    const a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([out],{type:'video/mp4'})),download:name,textContent:'Download clip',className:'share'});
+    where.append(a);say('Your clip is ready.');
   }catch(e){console.error(e);engine?.terminate();engine=null;say('Couldn’t save: '+e.message)}
   finally{$('savecut').disabled=false;if(!--converting)$('make').disabled=false}
 };
