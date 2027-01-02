@@ -46,6 +46,8 @@
 #capline.snap{background:#ffe14d;box-shadow:0 0 8px #ffe14d}
 #capblocks .blk.held{opacity:.85}
 #capblocks .blk{-webkit-touch-callout:none;top:64px;height:58px;line-height:58px}
+#track .piece{position:absolute;top:25px;height:52px;box-sizing:border-box;border:1px solid #121216;border-width:0 2px;pointer-events:none;z-index:2}
+#track .piece.on{border:3px solid #fff;border-radius:6px}
 #track .blk{top:84px;height:56px;line-height:56px;touch-action:none}
 #capline{position:absolute;left:50%;top:0;width:3px;height:144px;margin-left:-1px;background:#fff;border-radius:2px;pointer-events:none;z-index:4}
 #captools{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:12px 0}
@@ -209,7 +211,7 @@ header h1::before{display:none}
 <p id="editrow" hidden><input id="edittext" aria-label="Change the text" style="width:min(420px,100%)"> <button id="editsave" class="main">Save text</button></p>
 <div id="trackwrap"><div id="track" aria-label="Timeline"><div id="ruler"></div><canvas id="film" width="1600" height="90"></canvas><canvas id="aud" width="1600" height="60"></canvas><div id="head"></div></div></div>
 <label id="panrow" hidden style="margin:10px 0 0">Slide to see the rest of the video<input type="range" id="pan" min="0" max="1000" value="0" style="width:100%;height:32px"></label>
-<p>Put the red line where you want, then drag text near it and it will snap. Double-click a block to change its words.</p>
+<p>Tap the video strip for the video buttons, or a text box for the text buttons. Drag text near the red line and it snaps.</p>
 
 </div>
 <div class="cards">
@@ -2551,7 +2553,7 @@ function drawWave(){
   line(marks.start,'#3ddc84',5);line(marks.end,'#ffd23f',5);if(dropAt!==null)line(dropAt,'#ff3b4a',5);
   line($('player').currentTime,'#fff',2);
 }
-const introLength=()=>(introFile?Math.max(0,trimB-trimA):0)+(otherIntro?Math.max(0,otherIntro.trimB-otherIntro.trimA):0);
+const introLength=()=>(introFile?lengthOf(clipsIn(trimA,trimB,clips)):0)+(otherIntro?lengthOf(clipsIn(otherIntro.trimA,otherIntro.trimB,otherIntro.clips)):0);
 // start the song so the intro finishes exactly on the drop
 const autoStart=()=>dropAt===null?0:introFile?Math.max(0,dropAt-introLength()):dropAt;
 // where the clips switch: the beats that were found, plus any added by hand
@@ -3059,9 +3061,9 @@ function playable(file){
 }
 const pv=document.createElement('video');pv.playsInline=true;pv.preload='auto';
 let job=Promise.resolve(), trimA=0, trimB=0, introNo=0;
-const trimSay=()=>$('trimsay').textContent=`Using ${trimA.toFixed(1)}s to ${trimB.toFixed(1)}s (${(trimB-trimA).toFixed(1)} seconds).`;
+const trimSay=()=>$('trimsay').textContent=`Using ${lengthOf(clipsIn(trimA,trimB,clips)).toFixed(1)} seconds of this video.`;
 $('intro').onchange=async()=>{
-  const chosen=$('intro').files[0], no=++introNo;introTexted=false;captions=[];listCaptions();introFile=null;past=[];future=[];selected=editing=null;stripped='';drawn='';$('iso').value='off';pv.muted=false;$('isosay').textContent='';$('editrow').hidden=true;$('donesay').textContent='';$('speaksay').textContent='';$('savecut').hidden=true;$('unspeak').hidden=$('timing').hidden=true;$('caps').checked=false;$('trim').hidden=true;pv.pause();
+  const chosen=$('intro').files[0], no=++introNo;introTexted=false;clips=null;piece=null;atClip=0;captions=[];listCaptions();introFile=null;past=[];future=[];selected=editing=null;stripped='';drawn='';$('iso').value='off';pv.muted=false;$('isosay').textContent='';$('editrow').hidden=true;$('donesay').textContent='';$('speaksay').textContent='';$('savecut').hidden=true;$('unspeak').hidden=$('timing').hidden=true;$('caps').checked=false;$('trim').hidden=true;pv.pause();
   if(!chosen)return;
   const file=await playable(chosen);
   if(!file||no!==introNo)return;
@@ -3074,7 +3076,7 @@ let captions=[];
 // two intros share the one editor: the one not on screen waits in otherIntro
 let otherIntro=null, introAt=0, introTexted=false;
 const introBusy=()=>converting>0||['speak','auto','savecut'].some(id=>$(id).disabled);
-const stashIntro=()=>introFile?{file:introFile,trimA,trimB,captions,past,future,texted:introTexted||captions.length>0,iso:$('iso').value,savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
+const stashIntro=()=>introFile?{file:introFile,trimA,trimB,clips,captions,past,future,texted:introTexted||captions.length>0,iso:$('iso').value,savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
 function introTabs(){
   const two=introAt===1||!!otherIntro;
   $('introtabs').hidden=!two;$('introcard').hidden=introAt===1;$('gone2').hidden=!two;
@@ -3083,7 +3085,7 @@ function introTabs(){
 }
 function showIntro(x){
   pv.pause();hush();
-  introFile=x.file;({trimA,trimB,captions,past,future}=x);introTexted=x.texted;
+  introFile=x.file;({trimA,trimB,clips,captions,past,future}=x);piece=null;atClip=0;introTexted=x.texted;
   selected=editing=null;stripped='';drawn='';lastPaint='';
   $('editrow').hidden=true;$('iso').value=x.iso;pv.muted=x.iso!=='off';$('isosay').textContent='';
   $('donesay').textContent=x.done||'';$('speaksay').textContent=x.say||'';$('savecut').hidden=!x.savecut;
@@ -3119,7 +3121,7 @@ $('intro2').onchange=async()=>{
   if(editing)saveText();
   if(introAt===0){otherIntro=stashIntro();introAt=1}
   introNo++;$('secondsay').textContent='';
-  showIntro({file,trimA:0,trimB:0,captions:[],past:[],future:[],texted:false,iso:'off'});
+  showIntro({file,trimA:0,trimB:0,clips:null,captions:[],past:[],future:[],texted:false,iso:'off'});
   scrollTo(0,0);
 };
 $('gone2').onclick=()=>{
@@ -3172,7 +3174,8 @@ $('auto').onclick=()=>{
 pv.onerror=()=>$('trimsay').textContent='This browser can’t play that video. Convert it to MP4 (H.264) and add it again.';
 $('play').onclick=()=>{
   if(!pv.paused)return pv.pause();
-  if(pv.currentTime<trimA||pv.currentTime>=trimB-.05)pv.currentTime=trimA;
+  const left=clipsIn(trimA,trimB,clips), i=locate(pv.currentTime);
+  if(left.length&&(i<0||(i===left.length-1&&pv.currentTime>=left[i][1]-.08))){atClip=0;pv.currentTime=left[0][0]}
   pv.play().catch(e=>$('trimsay').textContent='Couldn’t play: '+e.message);
 };
 $('seek').oninput=()=>{pv.pause();pv.currentTime=+$('seek').value};
@@ -3182,7 +3185,7 @@ function clipText(){
 }
 $('setA').onclick=()=>{if(pv.currentTime<trimB-.2){trimA=pv.currentTime;clipText();trimSay()}};
 $('setB').onclick=()=>{if(pv.currentTime>trimA+.2){trimB=pv.currentTime;clipText();trimSay()}};
-$('reset').onclick=()=>{trimA=0;trimB=pv.duration;$('seek').min=0;$('seek').max=pv.duration;$('savecut').hidden=true;$('donesay').textContent='';trimSay()};
+$('reset').onclick=()=>{clips=null;piece=null;atClip=0;drawn=stripped='';trimA=0;trimB=pv.duration;$('seek').min=0;$('seek').max=pv.duration;$('savecut').hidden=true;$('donesay').textContent='';trimSay()};
 const range=()=>{$('seek').min=trimA;$('seek').max=trimB;$('seek').value=trimA;pv.currentTime=trimA+.001};
 $('finish').onclick=()=>{
   if(!introFile)return;
@@ -3276,7 +3279,7 @@ $('speak').onclick=()=>{
     try{
       const made=await heard(file,from,to);
       if(no!==introNo)return;
-      captions=made;
+      captions=cutText(made,clips);
       $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;
       if(captions.length){pv.currentTime=captions[0].a+.01;$('seek').value=captions[0].a}
       say(captions.length?'Text: '+captions.map(c=>c.text).join(' ')+'. Double-click the text on the video to change it, or drag it to move it.':'No speech found in this part.');
@@ -3348,10 +3351,62 @@ const saveText=()=>{
 $('editsave').onclick=saveText;
 let selected=null, sliding=null, drawn='';
 const span=()=>[+$('seek').min, +$('seek').max||1];
-const percent=t=>{const [lo,hi]=span();return (t-lo)/(hi-lo)*100};
-const place=(el,c)=>{el.style.left=percent(c.a)+'%';el.style.width=percent(c.b)-percent(c.a)+'%';el.title=c.text+' ('+c.a.toFixed(1)+'s to '+c.b.toFixed(1)+'s)'};
+// the intro's video as a row of clips: split, deleted or repeated, in the order they play
+let clips=null, piece=null, atClip=0;
+const clipsIn=(a,b,list)=>(list||[[a,b]]).map(([x,y])=>[Math.max(a,x),Math.min(b,y)]).filter(([x,y])=>y-x>.03);
+// the parts of the video still in use, each counted once
+const merged=list=>[...list].sort((a,b)=>a[0]-b[0]).reduce((out,[a,b])=>{
+  const last=out[out.length-1];
+  if(last&&a<=last[1]+.01)last[1]=Math.max(last[1],b);else out.push([a,b]);
+  return out;
+},[]);
+const lengthOf=list=>list.reduce((n,[a,b])=>n+b-a,0);
+const pieces=()=>clipsIn(...span(),clips);
+const startOf=(list,i)=>lengthOf(list.slice(0,i));
+// text shows as one box across a split, as long as the video carries straight on
+const runs=()=>pieces().reduce((out,[a,b])=>{
+  const last=out[out.length-1];
+  if(last&&Math.abs(a-last[1])<.01)last[1]=b;else out.push([a,b]);
+  return out;
+},[]);
+// which clip the red line is in
+const locate=t=>{
+  const list=pieces(), inside=c=>c&&t>=c[0]-.02&&t<=c[1]+.02;
+  if(inside(list[atClip]))return atClip;
+  const i=list.findIndex(inside);
+  if(i>=0)atClip=i;
+  return i;
+};
+// squeeze turns a time in the video into a time on the timeline, and unsqueeze turns it back
+const squeeze=t=>{
+  const list=pieces(), i=locate(t);
+  return i<0?0:startOf(list,i)+Math.max(0,Math.min(list[i][1]-list[i][0],t-list[i][0]));
+};
+const unsqueeze=u=>{
+  const list=pieces();
+  for(let i=0;i<list.length;i++){
+    const [a,b]=list[i];
+    if(u<b-a-1e-6||i===list.length-1)return {i,t:a+Math.max(0,Math.min(b-a,u))};
+    u-=b-a;
+  }
+  return {i:0,t:span()[0]};
+};
+const percent=t=>squeeze(t)/(lengthOf(pieces())||1)*100;
+// text goes with the video it belongs to
+const cutText=(list,left)=>{
+  const ranges=left?merged(left):null;
+  return !ranges?list:list.flatMap(c=>{
+    const mid=(c.a+c.b)/2, within=ranges.find(([a,b])=>mid>=a&&mid<b);
+    return within?[{...c,a:Math.max(c.a,within[0]),b:Math.min(c.b,within[1])}]:[];
+  });
+};
+function place(el,c){
+  const list=runs(), [x,y]=list[el.clip]||list[0], long=lengthOf(list)||1;
+  const a=Math.max(x,Math.min(y,c.a)), b=Math.max(a,Math.min(y,c.b));
+  el.style.left=(startOf(list,el.clip)+a-x)/long*100+'%';el.style.width=(b-a)/long*100+'%';el.title=c.text+' ('+c.a.toFixed(1)+'s to '+c.b.toFixed(1)+'s)';
+}
 const openEditor=c=>{pv.pause();editing=c;$('editrow').hidden=false;$('edittext').value=c.text;$('edittext').focus();$('edittext').select()};
-const select=c=>{selected=c;$('track').querySelectorAll('.blk').forEach(el=>el.classList.toggle('on',el.item===c))};
+const select=c=>{selected=c;if(c&&piece!==null){piece=null;drawn=''}$('track').querySelectorAll('.blk').forEach(el=>el.classList.toggle('on',el.item===c))};
 // the words, and the white tabs that show when the box is chosen
 function blkFill(el,text){
   const words=document.createElement('span');words.textContent=text;
@@ -3359,14 +3414,20 @@ function blkFill(el,text){
 }
 const under=(e,el)=>document.elementsFromPoint(e.clientX,e.clientY).map(x=>x.closest('.blk')).find(x=>x&&x!==el);
 function drawTrack(){
-  const sig=JSON.stringify([span(),captions.map(c=>[c.text,c.a,c.b])]);
+  const sig=JSON.stringify([span(),clips,piece,captions.map(c=>[c.text,c.a,c.b])]);
   if(sliding||sig===drawn)return;drawn=sig;
-  const [lo,hi]=span(), step=Math.max(.5,Math.ceil((hi-lo)/(10*+$('zoomt').value)*2)/2);
-  const marks=[];for(let t=Math.ceil(lo/step)*step;t<hi;t+=step){const m=document.createElement('span');m.textContent=(+t.toFixed(1))+'s';m.style.left=percent(t)+'%';marks.push(m)}
+  const long=lengthOf(pieces()), step=Math.max(.5,Math.ceil(long/(10*+$('zoomt').value)*2)/2);
+  const marks=[];for(let t=0;t<long;t+=step){const m=document.createElement('span');m.textContent=(+t.toFixed(1))+'s';m.style.left=t/long*100+'%';marks.push(m)}
   $('ruler').replaceChildren(...marks);
-  $('track').querySelectorAll('.blk').forEach(x=>x.remove());
-  captions.forEach(c=>{
-    const el=document.createElement('div');el.className='blk'+(c===selected?' on':'');el.item=c;blkFill(el,c.text);place(el,c);
+  $('track').querySelectorAll('.blk,.piece').forEach(x=>x.remove());
+  const list=pieces();
+  list.forEach(([a,b],i)=>{
+    const el=document.createElement('div');el.className='piece'+(piece===i?' on':'');
+    el.style.left=startOf(list,i)/long*100+'%';el.style.width=(b-a)/long*100+'%';$('track').append(el);
+  });
+  runs().forEach(([from,to],clip)=>captions.forEach(c=>{
+    if(c.b<=from+.01||c.a>=to-.01)return;
+    const el=document.createElement('div');el.className='blk'+(c===selected?' on':'');el.item=c;el.clip=clip;blkFill(el,c.text);place(el,c);
     el.onpointerdown=e=>{
       e.stopPropagation();el.setPointerCapture(e.pointerId);select(c);
       const r=el.getBoundingClientRect(), edge=Math.min(14,r.width/3);
@@ -3377,18 +3438,20 @@ function drawTrack(){
       if(!sliding)return;
       if(Math.abs(e.clientX-sliding.x)<3&&!sliding.moved)return;
       sliding.moved=true;
-      const [lo,hi]=span(), per=(hi-lo)/$('track').clientWidth, by=(e.clientX-sliding.x)*per;
+      const [lo,hi]=span(), list=pieces(), per=lengthOf(list)/$('track').clientWidth, by=(e.clientX-sliding.x)*per;
       const others=captions.filter(o=>o!==c);
       const prev=sliding.prev, next=sliding.next;
       const min=prev?prev.b:lo, max=next?next.a:hi; // the boxes either side stay where they are
       const clamp=(v,x,y)=>Math.max(x,Math.min(y,v));
-      const line=pv.currentTime, near=t=>Math.abs(t-line)<12*per;
-      const snap=t=>near(t)?line:t;
-      if(sliding.part==='start')c.a=clamp(snap(sliding.a+by),min,sliding.b-.1);
-      else if(sliding.part==='end')c.b=clamp(snap(sliding.b+by),sliding.a+.1,max);
+      const line=pv.currentTime, at=squeeze(line), near=u=>Math.abs(u-at)<12*per;
+      // where a moment of this clip sits along the timeline
+      const joined=runs(), out=t=>startOf(joined,el.clip)+t-joined[el.clip][0];
+      const move=t=>{const u=out(t)+by;return near(u)?line:unsqueeze(u).t};
+      if(sliding.part==='start')c.a=clamp(move(sliding.a),min,sliding.b-.1);
+      else if(sliding.part==='end')c.b=clamp(move(sliding.b),sliding.a+.1,max);
       else{
-        const len=sliding.b-sliding.a;let a=sliding.a+by;
-        if(near(a))a=line;else if(near(a+len))a=line-len;
+        const len=sliding.b-sliding.a, u=out(sliding.a)+by;
+        const a=near(u)?line:near(u+len)?line-len:unsqueeze(u).t;
         c.a=clamp(a,min,max-len);c.b=c.a+len;
       }
       $('track').querySelectorAll('.blk').forEach(x=>place(x,x.item));
@@ -3403,15 +3466,37 @@ function drawTrack(){
       if(tap)el.dataset.tap=Date.now();
     };
     $('track').append(el);
-  });
+  }));
 }
 // click or drag the ruler, video strip or sound to move the red line
 const scrub=e=>{
   const r=$('track').getBoundingClientRect(), [lo,hi]=span();
-  pv.currentTime=Math.max(lo,Math.min(hi,lo+(e.clientX-r.left)/r.width*(hi-lo)));$('seek').value=pv.currentTime;
+  const spot=unsqueeze(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*lengthOf(pieces()));
+  atClip=spot.i;pv.currentTime=spot.t;$('seek').value=spot.t;
 };
-$('track').onpointerdown=e=>{pv.pause();$('track').setPointerCapture(e.pointerId);scrub(e)};
-$('track').onpointermove=e=>{if($('track').hasPointerCapture(e.pointerId))scrub(e)};
+// a tap on the video strip chooses that clip, and brings up the buttons for it
+let press=null;
+$('track').onpointerdown=e=>{pv.pause();$('track').setPointerCapture(e.pointerId);press={x:e.clientX,id:e.target.id};scrub(e)};
+$('track').onpointerup=e=>{
+  if(press&&Math.abs(e.clientX-press.x)<6){
+    if(press.id==='film'){select(null);piece=atClip;drawn=''}
+    else if(press.id==='track'&&piece!==null){piece=null;drawn=''}
+  }
+  press=null;
+};
+// only the buttons that fit what is chosen are shown
+function tools(){
+  const text=captions.includes(selected), video=!text&&piece!==null;
+  ['split','dup','deltext'].forEach(id=>$(id).hidden=!text&&!video);
+  $('edittap').hidden=!text;
+  const names=video?['Split video','Duplicate clip','Delete clip']:['Split','Duplicate','Delete'];
+  ['split','dup','deltext'].forEach((id,i)=>{if($(id).textContent!==names[i])$(id).textContent=names[i]});
+}
+const redoClips=(list,choose,t)=>{
+  clips=list;piece=choose;atClip=choose;drawn=stripped='';
+  if(t!==undefined){pv.currentTime=t;$('seek').value=t}
+  trimSay();
+};
 const addText=c=>{captions.push(c);captions.sort((x,y)=>x.a-y.a);$('caps').checked=true;$('unspeak').hidden=false};
 const room=a=>Math.min(span()[1],...captions.filter(c=>c.a>a).map(c=>c.a));
 const tell=t=>$('speaksay').textContent=t;
@@ -3421,19 +3506,38 @@ $('newtext').onclick=()=>{
   const c={text:'New text',a,b:Math.min(a+1.5,room(a))};addText(c);selected=c;drawn='';openEditor(c);
 };
 $('split').onclick=()=>{
-  const t=pv.currentTime, c=captions.find(c=>t>c.a+.1&&t<c.b-.1);
-  if(!c)return tell('Put the red line inside a text block to split it.');
-  addText({text:c.text,a:t,b:c.b});c.b=t;
+  const t=pv.currentTime;
+  if(captions.includes(selected)){
+    if(!(t>selected.a+.1&&t<selected.b-.1))return tell('Put the red line inside the chosen text to split it.');
+    addText({text:selected.text,a:t,b:selected.b});selected.b=t;return;
+  }
+  const list=pieces(), i=locate(t), c=list[i];
+  if(!c||!(t>c[0]+.1&&t<c[1]-.1))return tell('Move the red line to where you want to split the video.');
+  pv.pause();list.splice(i,1,[c[0],t],[t,c[1]]);redoClips(list,i+1);
+  tell('Video split. Tap a clip on the video strip to delete or duplicate it.');
 };
 $('dup').onclick=()=>{
-  if(!selected)return tell('Click a text block first.');
-  const a=selected.b, b=Math.min(a+selected.b-selected.a,room(a-.001));
-  if(b-a<.1)return tell('There is no space after that block.');
-  addText({text:selected.text,a,b});
+  if(captions.includes(selected)){
+    const a=selected.b, b=Math.min(a+selected.b-selected.a,room(a-.001));
+    if(b-a<.1)return tell('There is no space after that block.');
+    addText({text:selected.text,a,b});return;
+  }
+  const list=pieces(), c=list[piece];
+  if(!c)return;
+  pv.pause();list.splice(piece+1,0,[...c]);redoClips(list,piece+1,c[0]+.001);
+  tell('Clip duplicated. Use the back arrow to undo.');
 };
 $('deltext').onclick=()=>{
-  if(!selected)return tell('Click a text block first.');
-  captions=captions.filter(c=>c!==selected);selected=null;editing=null;$('editrow').hidden=true;
+  if(captions.includes(selected)){captions=captions.filter(c=>c!==selected);selected=null;editing=null;$('editrow').hidden=true;return}
+  const list=pieces();
+  if(!list[piece])return;
+  if(list.length<2)return tell('Split the video first, so there is something left.');
+  pv.pause();
+  const [gone]=list.splice(piece,1), next=Math.min(piece,list.length-1);
+  // text that only lived in that clip goes with it
+  if(!list.some(([a,b])=>a<=gone[0]+.01&&b>=gone[1]-.01)){captions=cutText(captions,list);listCaptions()}
+  redoClips(list,next,list[next][0]+.001);piece=null;
+  tell('Clip deleted. Use the back arrow if you want it back.');
 };
 // when zoomed in, a slider moves along the timeline, and it follows the red line
 const wrap=$('trackwrap'), hidden=()=>wrap.scrollWidth-wrap.clientWidth;
@@ -3451,7 +3555,7 @@ $('seek').addEventListener('input',()=>requestAnimationFrame(showHead));
 
 // undo and redo
 let past=[], future=[];
-const snapshot=()=>JSON.stringify({captions,trimA,trimB,capPos});
+const snapshot=()=>JSON.stringify({captions,trimA,trimB,capPos,clips});
 function record(){
   if(sliding||grab||editing||!trimB)return;
   const now=snapshot();
@@ -3460,8 +3564,9 @@ function record(){
 }
 function restore(text){
   const d=JSON.parse(text), cutChanged=d.trimA!==trimA||d.trimB!==trimB;
-  captions=d.captions;capPos=d.capPos;trimA=d.trimA;trimB=d.trimB;selected=editing=null;$('editrow').hidden=true;
+  captions=d.captions;capPos=d.capPos;clips=d.clips;piece=null;stripped='';trimA=d.trimA;trimB=d.trimB;selected=editing=null;$('editrow').hidden=true;
   $('caps').checked=captions.length>0;$('unspeak').hidden=!captions.length;drawn='';
+  trimSay();
   if(cutChanged){$('seek').min=0;$('seek').max=pv.duration;$('savecut').hidden=true;$('donesay').textContent='';trimSay()}
 }
 $('undo').onclick=()=>{record();if(past.length<2)return;future.push(past.pop());restore(past[past.length-1])};
@@ -3482,21 +3587,21 @@ document.addEventListener('keydown',e=>{
 // video frames and sound wave on the timeline
 let stripped='';
 async function drawStrips(){
-  const [lo,hi]=span(), file=introFile, key=file&&[file.name,file.size,lo,hi,$('iso').value].join('|');
+  const [lo,hi]=span(), file=introFile, key=file&&[file.name,file.size,lo,hi,$('iso').value,JSON.stringify(clips)].join('|');
   if(!file||!pv.duration||key===stripped)return;stripped=key;
   const v=Object.assign(document.createElement('video'),{muted:true,preload:'auto'}), url=URL.createObjectURL(file);
   try{
     const c=$('film').getContext('2d'), each=$('film').width/12;
     await load(v,url);
-    for(let n=0;n<12&&stripped===key;n++){await seek(v,lo+(hi-lo)*(n+.5)/12);c.drawImage(v,n*each,0,each,$('film').height)}
+    for(let n=0;n<12&&stripped===key;n++){await seek(v,unsqueeze(lengthOf(pieces())*(n+.5)/12).t);c.drawImage(v,n*each,0,each,$('film').height)}
   }catch(e){}
   URL.revokeObjectURL(url);
   const a=$('aud').getContext('2d'), W=$('aud').width, H=$('aud').height;a.clearRect(0,0,W,H);
   try{
-    const buf=await introAudio(file), d=buf.getChannelData(0), from=lo*buf.sampleRate, per=(hi-lo)*buf.sampleRate/W;
+    const buf=await introAudio(file), d=buf.getChannelData(0), long=lengthOf(pieces()), per=long*buf.sampleRate/W;
     if(stripped!==key)return;
     a.fillStyle='#13d3df';
-    for(let x=0;x<W;x+=3){let m=0;for(let i=Math.floor(from+x*per);i<from+(x+3)*per&&i<d.length;i+=8)m=Math.max(m,Math.abs(d[i]));a.fillRect(x,H-m*H,2,m*H)}
+    for(let x=0;x<W;x+=3){let m=0;const from=Math.floor(unsqueeze(x/W*long).t*buf.sampleRate);for(let i=from;i<from+3*per&&i<d.length;i+=8)m=Math.max(m,Math.abs(d[i]));a.fillRect(x,H-m*H,2,m*H)}
   }catch(e){}
 }
 
@@ -3599,8 +3704,22 @@ if(apple){
   requestAnimationFrame(paint);
   if($('page-intro').hidden||!pv.videoWidth)return;
   if(!pv.paused&&pv.currentTime>=trimB)pv.pause();
+  if(clips&&!pv.seeking){
+    const list=pieces(), c=list[atClip];
+    const next=list[atClip+1], onward=next&&c&&Math.abs(next[0]-c[1])<.05;
+    // carrying straight on waits for the very end; jumping elsewhere goes a frame early
+    if(!pv.paused&&c&&pv.currentTime>=(onward?c[1]:c[1]-.03)){
+      if(!next)pv.pause();
+      else{atClip++;if(!onward)pv.currentTime=next[0]}
+    }else if(list.length&&locate(pv.currentTime)<0){
+      const later=list.findIndex(([a])=>a>pv.currentTime);
+      atClip=later<0?list.length-1:later;
+      pv.currentTime=later<0?list[atClip][1]-.03:list[atClip][0];
+    }
+  }
+  if(clips)$('savecut').hidden=true;
   if(!pv.paused)$('seek').value=pv.currentTime;
-  tidy();record();drawTrack();$('edittap').hidden=!captions.includes(selected);if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=pv.currentTime.toFixed(2)+'s / '+(pv.duration||0).toFixed(2)+'s';
+  tidy();record();drawTrack();tools();if(!apple||pv.paused)drawStrips();$('head').style.left=percent(pv.currentTime)+'%';$('clock').textContent=squeeze(pv.currentTime).toFixed(2)+'s / '+lengthOf(pieces()).toFixed(2)+'s';
   const c=$('pc'), x=c.getContext('2d');
   const line=$('caps').checked&&captions.find(l=>pv.currentTime>=l.a&&pv.currentTime<l.b);
   x.setTransform(1,0,0,1,0,0);
@@ -4050,8 +4169,8 @@ async function makeEdit(attempt){
     $('msg').textContent='Making the text for your second intro…';
     try{
       const made=await heard(two.file,two.trimA,two.trimB);
-      if(introAt){captions=made;introTexted=true;$('caps').checked=made.length>0;listCaptions()}
-      else Object.assign(otherIntro,{captions:made,texted:true});
+      if(introAt){captions=cutText(made,clips);introTexted=true;$('caps').checked=made.length>0;listCaptions()}
+      else Object.assign(otherIntro,{captions:cutText(made,otherIntro.clips),texted:true});
     }catch(e){console.error(e);$('msg').textContent='Couldn’t make the text for your second intro: '+e.message;$('make').disabled=false;return}
   }
   $('make').disabled=false;
@@ -4065,9 +4184,10 @@ async function makeEdit(attempt){
   cv.hidden=false;$('make').disabled=true;$('stop').hidden=false;stopFlag=false;$('out').textContent='';
   tidy();
   let start=0;
-  const parts=(introAt?[otherIntro,stashIntro()]:[stashIntro(),otherIntro]).filter(Boolean).map(x=>{
-    const len=Math.max(0,x.trimB-x.trimA), part={...x,s:start,len,url:URL.createObjectURL(x.file),lines:tidied(x.captions).filter(c=>c.text.trim())};
-    start+=len;return part;
+  // each piece that is left plays as its own part, one after the other
+  const parts=(introAt?[otherIntro,stashIntro()]:[stashIntro(),otherIntro]).filter(Boolean).flatMap(x=>{
+    const url=URL.createObjectURL(x.file), lines=tidied(x.captions).filter(c=>c.text.trim());
+    return clipsIn(x.trimA,x.trimB,x.clips).map(([a,b])=>{const part={...x,trimA:a,trimB:b,s:start,len:b-a,url,lines};start+=b-a;return part});
   });
   const urls=files.map(f=>URL.createObjectURL(f)), first=parts.length>0;
   const partAt=t=>parts.filter(p=>t>=p.s).pop();
