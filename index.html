@@ -192,7 +192,8 @@ header h1::before{display:none}
 </div>
 <div class="page" id="page-intro" hidden>
 <div class="head"><button data-go="">← Back</button><h2>Intro</h2></div>
-<div class="card"><label>Intro<br><input type="file" id="intro" accept="video/*"></label><p class="convsay" aria-live="polite"></p></div>
+<div class="row" id="introtabs" hidden><button data-intro="0">Intro 1</button><button data-intro="1">Intro 2</button></div>
+<div class="card" id="introcard"><label>Intro<br><input type="file" id="intro" accept="video/*"></label><p class="convsay" aria-live="polite"></p></div>
 <div id="trim" hidden>
 <div class="card">
 <canvas id="pc" width="960" height="540"></canvas>
@@ -233,6 +234,12 @@ header h1::before{display:none}
   <label>Upload a font file (if HoeflerTxt isn’t showing)<br><input type="file" id="fontfile" accept=".ttf,.otf,.woff,.woff2"></label>
   <p id="timing" hidden><button id="earlier">All text earlier</button> <button id="later">All text later</button></p>
 </div>
+<div class="card"><h3>Second intro</h3>
+<p>It plays straight after your first intro, with the same text style.</p>
+<label><span id="second">Add another intro</span><br><input type="file" id="intro2" accept="video/*"></label>
+<p class="convsay" aria-live="polite"></p>
+<p id="secondsay" aria-live="polite"></p>
+<button id="gone2" hidden>Remove second intro</button></div>
 </div>
 <details class="card"><summary>Notes for the intro</summary>
 <div id="buttons-intro"></div>
@@ -2387,18 +2394,20 @@ function fits(text){
   const wide=g.measureText(style==='box'&&!$('upper').checked?text:text.toUpperCase()).width*(style==='invert'?1.4:1);
   g.restore();return wide<=1920*.92;
 }
-function tidy(){
-  let changed=false;
-  captions=captions.flatMap(c=>{
+function tidied(list){
+  return list.flatMap(c=>{
     const words=c.text.trim().split(/\s+/), max=c.auto?1:2; // captions made from speech show one word at a time
     if(c===editing||words.length<2||(words.length<=max&&fits(c.text)))return [c];
     const groups=[];
     words.forEach(w=>{const last=groups[groups.length-1];if(last&&last.length<max&&fits(last.join(' ')+' '+w))last.push(w);else groups.push([w])});
-    changed=true;
     // each new block gets its share of the time, by how long its words are
     const texts=groups.map(x=>x.join(' ')), total=texts.join('').length;let at=c.a;
     return texts.map(text=>{const a=at;at+=(c.b-c.a)*text.length/total;return {...c,text,a,b:at}});
   });
+}
+function tidy(){
+  const next=tidied(captions), changed=next.length!==captions.length;
+  captions=next;
   if(changed){selected=null;listCaptions()}
 }
 const textStyles={
@@ -2542,7 +2551,7 @@ function drawWave(){
   line(marks.start,'#3ddc84',5);line(marks.end,'#ffd23f',5);if(dropAt!==null)line(dropAt,'#ff3b4a',5);
   line($('player').currentTime,'#fff',2);
 }
-const introLength=()=>introFile?Math.max(0,trimB-trimA):0;
+const introLength=()=>(introFile?Math.max(0,trimB-trimA):0)+(otherIntro?Math.max(0,otherIntro.trimB-otherIntro.trimA):0);
 // start the song so the intro finishes exactly on the drop
 const autoStart=()=>dropAt===null?0:introFile?Math.max(0,dropAt-introLength()):dropAt;
 // where the clips switch: the beats that were found, plus any added by hand
@@ -3052,7 +3061,7 @@ const pv=document.createElement('video');pv.playsInline=true;pv.preload='auto';
 let job=Promise.resolve(), trimA=0, trimB=0, introNo=0;
 const trimSay=()=>$('trimsay').textContent=`Using ${trimA.toFixed(1)}s to ${trimB.toFixed(1)}s (${(trimB-trimA).toFixed(1)} seconds).`;
 $('intro').onchange=async()=>{
-  const chosen=$('intro').files[0], no=++introNo;captions=[];listCaptions();introFile=null;past=[];future=[];selected=editing=null;stripped='';drawn='';$('iso').value='off';pv.muted=false;$('isosay').textContent='';$('editrow').hidden=true;$('donesay').textContent='';$('speaksay').textContent='';$('savecut').hidden=true;$('unspeak').hidden=$('timing').hidden=true;$('caps').checked=false;$('trim').hidden=true;pv.pause();
+  const chosen=$('intro').files[0], no=++introNo;introTexted=false;captions=[];listCaptions();introFile=null;past=[];future=[];selected=editing=null;stripped='';drawn='';$('iso').value='off';pv.muted=false;$('isosay').textContent='';$('editrow').hidden=true;$('donesay').textContent='';$('speaksay').textContent='';$('savecut').hidden=true;$('unspeak').hidden=$('timing').hidden=true;$('caps').checked=false;$('trim').hidden=true;pv.pause();
   if(!chosen)return;
   const file=await playable(chosen);
   if(!file||no!==introNo)return;
@@ -3062,6 +3071,64 @@ $('intro').onchange=async()=>{
   $('capsay').textContent='';
 };
 let captions=[];
+// two intros share the one editor: the one not on screen waits in otherIntro
+let otherIntro=null, introAt=0, introTexted=false;
+const introBusy=()=>converting>0||['speak','auto','savecut'].some(id=>$(id).disabled);
+const stashIntro=()=>introFile?{file:introFile,trimA,trimB,captions,past,future,texted:introTexted||captions.length>0,iso:$('iso').value,savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
+function introTabs(){
+  const two=introAt===1||!!otherIntro;
+  $('introtabs').hidden=!two;$('introcard').hidden=introAt===1;$('gone2').hidden=!two;
+  $('second').textContent=two?'Change the second intro':'Add another intro';
+  document.querySelectorAll('[data-intro]').forEach(b=>b.classList.toggle('main',+b.dataset.intro===introAt));
+}
+function showIntro(x){
+  pv.pause();hush();
+  introFile=x.file;({trimA,trimB,captions,past,future}=x);introTexted=x.texted;
+  selected=editing=null;stripped='';drawn='';lastPaint='';
+  $('editrow').hidden=true;$('iso').value=x.iso;pv.muted=x.iso!=='off';$('isosay').textContent='';
+  $('donesay').textContent=x.done||'';$('speaksay').textContent=x.say||'';$('savecut').hidden=!x.savecut;
+  $('savecut').parentNode.parentNode.querySelector('.share')?.remove();
+  $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;listCaptions();
+  pv.onloadedmetadata=()=>{
+    if(!trimB){trimA=0;trimB=pv.duration}
+    $('seek').min=0;$('seek').max=pv.duration;$('seek').value=trimA;pv.currentTime=trimA+.01;trimSay();
+    matchText();
+  };
+  URL.revokeObjectURL(pv.src);pv.src=URL.createObjectURL(x.file);
+  introTabs();
+}
+// text made from speech on the first intro is made for the second one too
+function matchText(){
+  if(introAt===1&&introFile&&!introTexted&&!captions.length&&!introBusy()&&otherIntro?.captions.some(c=>c.auto))$('speak').onclick();
+}
+function swapIntro(i){
+  if(i===introAt||!otherIntro)return;
+  if(introBusy()){$('secondsay').textContent=$('speaksay').textContent='Wait for this to finish before switching.';return}
+  if(editing)saveText();
+  const now=stashIntro(), next=otherIntro;
+  otherIntro=now;introAt=i;$('secondsay').textContent='';showIntro(next);
+}
+document.querySelectorAll('[data-intro]').forEach(b=>b.onclick=()=>swapIntro(+b.dataset.intro));
+$('intro2').onchange=async()=>{
+  const chosen=$('intro2').files[0];$('intro2').value='';
+  if(!chosen)return;
+  if(introBusy()){$('secondsay').textContent='Wait for the text to finish, then choose it again.';return}
+  $('secondsay').textContent='Opening your second intro…';
+  const file=await playable(chosen);
+  if(!file){$('secondsay').textContent='That video wouldn’t open.';return}
+  if(editing)saveText();
+  if(introAt===0){otherIntro=stashIntro();introAt=1}
+  introNo++;$('secondsay').textContent='';
+  showIntro({file,trimA:0,trimB:0,captions:[],past:[],future:[],texted:false,iso:'off'});
+  scrollTo(0,0);
+};
+$('gone2').onclick=()=>{
+  if(introBusy()){$('secondsay').textContent='Wait for this to finish first.';return}
+  introNo++;
+  if(introAt===1){introAt=0;const first=otherIntro;otherIntro=null;showIntro(first)}
+  else{otherIntro=null;introTabs()}
+  $('secondsay').textContent='Second intro removed.';
+};
 const clock=t=>t.toFixed(1)+'s';
 function listCaptions(){
   captions.sort((x,y)=>x.a-y.a);
@@ -3206,17 +3273,10 @@ $('speak').onclick=()=>{
   pv.pause();$('speak').disabled=$('auto').disabled=true;
   say('Listening to your clip… the first time can take a few minutes.');
   job=(async()=>{
-    const ac=new OfflineAudioContext(2,1,48000);
     try{
-      const all=await soundOf(file), rate=all.sampleRate;
-      const first=Math.floor(from*rate), length=Math.max(1,Math.min(all.length,Math.ceil(to*rate))-first);
-      const part=ac.createBuffer(all.numberOfChannels,length,rate);
-      for(let c=0;c<all.numberOfChannels;c++)part.copyToChannel(all.getChannelData(c).subarray(first,first+length),c);
-      const found=await findWords(part);
-      const voice=await speechOnly(part.getChannelData(0)).catch(()=>null);
+      const made=await heard(file,from,to);
       if(no!==introNo)return;
-      lead=+$('lead').value;
-      captions=timed(group(found,1),part,voice,from,to,lead).map(c=>({...c,auto:true}));
+      captions=made;
       $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;
       if(captions.length){pv.currentTime=captions[0].a+.01;$('seek').value=captions[0].a}
       say(captions.length?'Text: '+captions.map(c=>c.text).join(' ')+'. Double-click the text on the video to change it, or drag it to move it.':'No speech found in this part.');
@@ -3224,6 +3284,17 @@ $('speak').onclick=()=>{
     finally{$('speak').disabled=$('auto').disabled=false}
   })();
 };
+async function heard(file,from,to){
+  const ac=new OfflineAudioContext(2,1,48000);
+  const all=await soundOf(file), rate=all.sampleRate;
+  const first=Math.floor(from*rate), length=Math.max(1,Math.min(all.length,Math.ceil(to*rate))-first);
+  const part=ac.createBuffer(all.numberOfChannels,length,rate);
+  for(let c=0;c<all.numberOfChannels;c++)part.copyToChannel(all.getChannelData(c).subarray(first,first+length),c);
+  const found=await findWords(part);
+  const voice=await speechOnly(part.getChannelData(0)).catch(()=>null);
+  lead=+$('lead').value;
+  return timed(group(found,1),part,voice,from,to,lead).map(c=>({...c,auto:true}));
+}
 let lead=0;
 $('lead').value=lead;
 // changing the setting moves text that is already there
@@ -3231,7 +3302,7 @@ $('lead').onchange=()=>{
   const now=Math.max(0,Math.min(1,+$('lead').value||0)), by=now-lead;lead=now;$('lead').value=now;
   captions.forEach((c,i)=>{c.a=Math.max(trimA,c.a-by);c.b=Math.max(c.a+.1,i===captions.length-1?c.b:c.b-by)});
 };
-$('unspeak').onclick=()=>{captions=[];$('caps').checked=false;$('unspeak').hidden=$('timing').hidden=true;$('speaksay').textContent=''};
+$('unspeak').onclick=()=>{introTexted=true;captions=[];$('caps').checked=false;$('unspeak').hidden=$('timing').hidden=true;$('speaksay').textContent=''};
 $('fontfile').onchange=async()=>{
   const file=$('fontfile').files[0];if(!file)return;
   try{const f=new FontFace('MyFont',await file.arrayBuffer());await f.load();document.fonts.add(f);custom=true}
@@ -3382,7 +3453,7 @@ $('seek').addEventListener('input',()=>requestAnimationFrame(showHead));
 let past=[], future=[];
 const snapshot=()=>JSON.stringify({captions,trimA,trimB,capPos});
 function record(){
-  if(sliding||grab||editing)return;
+  if(sliding||grab||editing||!trimB)return;
   const now=snapshot();
   if(now!==past[past.length-1]){past.push(now);future=[];if(past.length>100)past.shift()}
   $('undo').disabled=past.length<2;$('redo').disabled=!future.length;
@@ -3476,8 +3547,8 @@ function removeSpeech(channels,mono,voice){
   }
   return outs;
 }
-async function introAudio(file){
-  const mode=$('iso').value, key=[file.name,file.size,mode].join('|');
+async function introAudio(file,mode=$('iso').value){
+  const key=[file.name,file.size,mode].join('|');
   if(isolated.has(key))return isolated.get(key);
   const work=(async()=>{
     const buf=await soundOf(file);
@@ -3569,9 +3640,9 @@ async function pick(Encoder,list){
 }
 
 // the stretches of the intro where someone is talking, in seconds from its start
-async function talking(file,length){
+async function talking(file,from,length){
   const all=await soundOf(file);
-  const first=Math.floor(trimA*48000), part=all.getChannelData(0).slice(first,first+Math.ceil(length*48000));
+  const first=Math.floor(from*48000), part=all.getChannelData(0).slice(first,first+Math.ceil(length*48000));
   // judge from the voice on its own, or from plain loudness if that can't load
   const d=await speechOnly(part).catch(()=>part), loud=[];
   for(let i=0;i+960<=d.length;i+=960){let v=0;for(let j=i;j<i+960;j++)v+=d[j]*d[j];loud.push(Math.sqrt(v/960))}
@@ -3970,6 +4041,20 @@ async function makeEdit(attempt){
     while(scanning)await scanning;
     $('make').disabled=false;
   }
+  // both intros need to be fully ready first
+  $('make').disabled=true;
+  if($('speak').disabled||$('auto').disabled)$('msg').textContent='Finishing the captions…';
+  await job;
+  const one=introAt?otherIntro:stashIntro(), two=introAt?stashIntro():otherIntro;
+  if(one&&two&&!two.texted&&!two.captions.length&&one.captions.some(c=>c.auto)){
+    $('msg').textContent='Making the text for your second intro…';
+    try{
+      const made=await heard(two.file,two.trimA,two.trimB);
+      if(introAt){captions=made;introTexted=true;$('caps').checked=made.length>0;listCaptions()}
+      else Object.assign(otherIntro,{captions:made,texted:true});
+    }catch(e){console.error(e);$('msg').textContent='Couldn’t make the text for your second intro: '+e.message;$('make').disabled=false;return}
+  }
+  $('make').disabled=false;
   const files=[...picked], song=songBuf?songFile:null; // the saved song counts too, not just one picked just now
   if(!files.length||!song){$('msg').textContent=!files.length?'Add your clips first.':songFile?'Your song is still loading. Try again in a few seconds.':'Add your song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
@@ -3978,7 +4063,14 @@ async function makeEdit(attempt){
   $('beatwave').width=1;
   decks.forEach(d=>{d.no++;d.seg=-1;d.v.pause();d.v.removeAttribute('src');d.v.load()});capUrls.forEach(u=>URL.revokeObjectURL(u));capUrls.clear();
   cv.hidden=false;$('make').disabled=true;$('stop').hidden=false;stopFlag=false;$('out').textContent='';
-  const urls=files.map(f=>URL.createObjectURL(f)), first=introFile, introUrl=first&&URL.createObjectURL(first);
+  tidy();
+  let start=0;
+  const parts=(introAt?[otherIntro,stashIntro()]:[stashIntro(),otherIntro]).filter(Boolean).map(x=>{
+    const len=Math.max(0,x.trimB-x.trimA), part={...x,s:start,len,url:URL.createObjectURL(x.file),lines:tidied(x.captions).filter(c=>c.text.trim())};
+    start+=len;return part;
+  });
+  const urls=files.map(f=>URL.createObjectURL(f)), first=parts.length>0;
+  const partAt=t=>parts.filter(p=>t>=p.s).pop();
   let venc,aenc,frames_in=null,awake=null,again=false,leftApp=false;
   const watchLeave=()=>{if(document.hidden)leftApp=true};
   document.addEventListener('visibilitychange',watchLeave);
@@ -3995,7 +4087,7 @@ async function makeEdit(attempt){
       const d=dropAt-from;
       if(d>=0&&d<total)hold=d;
     }
-    const introEnd=first?Math.min(trimB-trimA,total,hold??total):0;
+    const introEnd=first?Math.min(start,total,hold??total):0;
     const begin=hold??introEnd;
     let shift=0;
     if(hold!==null&&beats.length)shift=dropAt-beats.reduce((a,b)=>Math.abs(b.t-dropAt)<Math.abs(a.t-dropAt)?b:a).t;
@@ -4014,16 +4106,11 @@ async function makeEdit(attempt){
       switches().forEach(c=>{const t=c.t-from;if(c.shown&&t>begin+.05&&t<total-.05)cuts.push(t)});
       shift=0;
     }
+    // where the first intro hands over to the second
+    parts.forEach(p=>{if(p.s>0&&p.s<Math.min(begin,total)-.02)cuts.push(p.s)});
+    cuts.sort((a,b)=>a-b);
     cuts.push(total);
     const hard=beats.filter(b=>b.hard).map(b=>b.t-from+shift).filter(t=>t>=begin-.05&&t<total);
-
-    let lines=[];
-    if(first&&$('caps').checked){
-      if($('auto').disabled)$('msg').textContent='Finishing the captions…';
-      await job;
-      tidy();
-      lines=captions.filter(c=>c.text.trim());
-    }
 
     $('msg').textContent='Mixing the sound…';
     const mix=new OfflineAudioContext(2,Math.ceil(total*rate),rate);
@@ -4036,7 +4123,14 @@ async function makeEdit(attempt){
         $('msg').textContent='Listening for talking…';
         level.setValueAtTime(full,0);
         try{
-          const spoken=await talking(first,introEnd);
+          const spoken=[];
+          for(const p of parts){
+            if(p.s>=introEnd)continue;
+            for(const [a,b] of await talking(p.file,p.trimA,Math.min(p.len,introEnd-p.s))){
+              const last=spoken[spoken.length-1];
+              if(last&&a+p.s-last[1]<.7)last[1]=b+p.s;else spoken.push([a+p.s,b+p.s]);
+            }
+          }
           for(let n=0;n<spoken.length;n++){
             const [a,b]=spoken[n], atDrop=n===spoken.length-1&&b>introEnd-1.5;
             if(a>=introEnd-RISE)continue; // the song is already on its way up
@@ -4048,11 +4142,14 @@ async function makeEdit(attempt){
           }
         }catch(e){console.error(e);capNote+=' The intro sound couldn’t be checked for talking.'}
       }
-      try{
-        const voice=mix.createBufferSource();
-        voice.buffer=await introAudio(first);
-        voice.connect(mix.destination);voice.start(0,trimA,introEnd);
-      }catch(e){capNote+=' The intro sound couldn’t be read.'}
+      for(const p of parts){
+        if(p.s>=introEnd)continue;
+        try{
+          const voice=mix.createBufferSource();
+          voice.buffer=await introAudio(p.file,p.iso);
+          voice.connect(mix.destination);voice.start(p.s,p.trimA,Math.min(p.len,introEnd-p.s));
+        }catch(e){capNote+=' The intro sound couldn’t be read.'}
+      }
     }
     if(!introEnd)gain.gain.setValueAtTime(+$('clipvol').value/200,0);
     music.start(0,from,total);
@@ -4101,7 +4198,7 @@ async function makeEdit(attempt){
       return players.get(key);
     };
     let v, seg=-1, offset=0, turn=0, pace=1, source=null, painted='';
-    const fileFor=url=>url===introUrl?first:files[urls.indexOf(url)]||picked.find((p,i)=>urls[i]===url);
+    const fileFor=url=>parts.find(p=>p.url===url)?.file||files[urls.indexOf(url)]||picked.find((p,i)=>urls[i]===url);
     const open=async url=>{v=player(url);await load(v,url);source=url};
     const frames=Math.floor(total*FPS), font=fontName();
     await loadFont();await document.fonts.ready;
@@ -4110,10 +4207,10 @@ async function makeEdit(attempt){
       if(failed)throw failed;
       const t=f/FPS;
       while(t>=cuts[i+1])i++;
-      const isIntro=first&&t<begin, black=!first&&hold!==null&&t<hold;
+      const isIntro=first&&t<begin, part=isIntro?partAt(t):null, black=!first&&hold!==null&&t<hold;
       if(i!==seg){
         seg=i;
-        if(isIntro)await open(introUrl);
+        if(isIntro)await open(part.url);
         else if(!black&&!(first&&t<begin)){
           const length=cuts[i+1]-cuts[i];
           const kept=longEnough().filter(x=>!x.off);
@@ -4133,13 +4230,13 @@ async function makeEdit(attempt){
         frames_in?.close();frames_in=null;painted='';
         if(!black){
           const track=await demux(fileFor(source));
-          if(track)frames_in=reader(track,isIntro?trimA+t:offset);
+          if(track)frames_in=reader(track,isIntro?part.trimA+t-part.s:offset);
         }
       }
       const since=t-cuts[i], punch=Math.max(0,1-since/.25);
       let picture=null, stamp='';
       if(!black){
-        const at=isIntro?Math.min(trimA+t,trimB-.001):offset+since*pace;
+        const at=isIntro?Math.min(part.trimA+t-part.s,part.trimB-.001):offset+since*pace;
         if(frames_in){
           try{picture=await frames_in.at(at);stamp=picture.timestamp}
           catch(e){
@@ -4151,7 +4248,7 @@ async function makeEdit(attempt){
         if(!picture){const grid=Math.min(FPS,30);await seek(v,(Math.floor(at*grid+.001)+.5)/grid);picture=v;stamp=v.currentTime}
       }
       const hit=$('flash').checked?hard.find(h=>t>=h-.017&&t<h+.12):undefined;
-      const line=t<introEnd&&lines.find(l=>t+trimA>=l.a&&t+trimA<l.b);
+      const talk=t<introEnd&&partAt(t), line=talk&&talk.lines.find(l=>t-talk.s+talk.trimA>=l.a&&t-talk.s+talk.trimA<l.b);
       const k=$('shake').checked?punch*30*scale:0;
       const lyric=dropAt!==null?lyricAt(from+t-dropAt):'';
       const sign=[seg,stamp,hit===undefined?'':t,line?line.text:'',lyric,k?t:''].join('|');
@@ -4216,7 +4313,7 @@ async function makeEdit(attempt){
   document.removeEventListener('visibilitychange',watchLeave);
   frames_in?.close();awake?.release().catch(()=>{});
   [venc,aenc].forEach(c=>{if(c&&c.state!=='closed')c.close()});
-  urls.forEach(u=>URL.revokeObjectURL(u));if(introUrl)URL.revokeObjectURL(introUrl);
+  urls.forEach(u=>URL.revokeObjectURL(u));parts.forEach(p=>URL.revokeObjectURL(p.url));
   $('make').disabled=false;$('stop').hidden=true;
   if(again!==false)setTimeout(()=>makeEdit(again),1500);
 }
