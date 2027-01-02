@@ -237,7 +237,7 @@ header h1::before{display:none}
   <p id="timing" hidden><button id="earlier">All text earlier</button> <button id="later">All text later</button></p>
 </div>
 <div class="card"><h3>Second intro</h3>
-<p>It plays straight after your first intro, with the same text style.</p>
+<p>It plays straight after your first intro. Cut it and add its text yourself: nothing is added for you.</p>
 <label><span id="second">Add another intro</span><br><input type="file" id="intro2" accept="video/*"></label>
 <p class="convsay" aria-live="polite"></p>
 <p id="secondsay" aria-live="polite"></p>
@@ -3076,7 +3076,7 @@ let captions=[];
 // two intros share the one editor: the one not on screen waits in otherIntro
 let otherIntro=null, introAt=0, introTexted=false;
 const introBusy=()=>converting>0||['speak','auto','savecut'].some(id=>$(id).disabled);
-const stashIntro=()=>introFile?{file:introFile,trimA,trimB,clips,captions,past,future,texted:introTexted||captions.length>0,iso:$('iso').value,savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
+const stashIntro=()=>introFile?{file:introFile,trimA,trimB,clips,captions,past,future,texted:introTexted||captions.length>0,iso:$('iso').value,style:$('capstyle').value,pos:{...capPos},savecut:!$('savecut').hidden,done:$('donesay').textContent,say:$('speaksay').textContent}:null;
 function introTabs(){
   const two=introAt===1||!!otherIntro;
   $('introtabs').hidden=!two;$('introcard').hidden=introAt===1;$('gone2').hidden=!two;
@@ -3085,7 +3085,7 @@ function introTabs(){
 }
 function showIntro(x){
   pv.pause();hush();
-  introFile=x.file;({trimA,trimB,clips,captions,past,future}=x);piece=null;atClip=0;introTexted=x.texted;
+  introFile=x.file;({trimA,trimB,clips,captions,past,future}=x);if(x.style)$('capstyle').value=x.style;if(x.pos)capPos={...x.pos};piece=null;atClip=0;introTexted=x.texted;
   selected=editing=null;stripped='';drawn='';lastPaint='';
   $('editrow').hidden=true;$('iso').value=x.iso;pv.muted=x.iso!=='off';$('isosay').textContent='';
   $('donesay').textContent=x.done||'';$('speaksay').textContent=x.say||'';$('savecut').hidden=!x.savecut;
@@ -3093,15 +3093,10 @@ function showIntro(x){
   $('caps').checked=captions.length>0;$('unspeak').hidden=$('timing').hidden=!captions.length;listCaptions();
   pv.onloadedmetadata=()=>{
     if(!trimB){trimA=0;trimB=pv.duration}
-    $('seek').min=0;$('seek').max=pv.duration;$('seek').value=trimA;pv.currentTime=trimA+.01;trimSay();
-    matchText();
+    $('seek').min=x.savecut?trimA:0;$('seek').max=x.savecut?trimB:pv.duration;$('seek').value=trimA;pv.currentTime=trimA+.01;trimSay();
   };
   URL.revokeObjectURL(pv.src);pv.src=URL.createObjectURL(x.file);
   introTabs();
-}
-// text made from speech on the first intro is made for the second one too
-function matchText(){
-  if(introAt===1&&introFile&&!introTexted&&!captions.length&&!introBusy()&&otherIntro?.captions.some(c=>c.auto))$('speak').onclick();
 }
 function swapIntro(i){
   if(i===introAt||!otherIntro)return;
@@ -4164,16 +4159,10 @@ async function makeEdit(attempt){
   $('make').disabled=true;
   if($('speak').disabled||$('auto').disabled)$('msg').textContent='Finishing the captions…';
   await job;
-  const one=introAt?otherIntro:stashIntro(), two=introAt?stashIntro():otherIntro;
-  if(one&&two&&!two.texted&&!two.captions.length&&one.captions.some(c=>c.auto)){
-    $('msg').textContent='Making the text for your second intro…';
-    try{
-      const made=await heard(two.file,two.trimA,two.trimB);
-      if(introAt){captions=cutText(made,clips);introTexted=true;$('caps').checked=made.length>0;listCaptions()}
-      else Object.assign(otherIntro,{captions:cutText(made,otherIntro.clips),texted:true});
-    }catch(e){console.error(e);$('msg').textContent='Couldn’t make the text for your second intro: '+e.message;$('make').disabled=false;return}
-  }
   $('make').disabled=false;
+  if(otherIntro&&dropAt!==null&&introLength()>dropAt+.05){
+    $('msg').textContent=`Your two intros are ${introLength().toFixed(1)} seconds together, but only ${dropAt.toFixed(1)} seconds fit before the beat drop. Cut them shorter so both play in full.`;return;
+  }
   const files=[...picked], song=songBuf?songFile:null; // the saved song counts too, not just one picked just now
   if(!files.length||!song){$('msg').textContent=!files.length?'Add your clips first.':songFile?'Your song is still loading. Try again in a few seconds.':'Add your song first.';return}
   if(!window.VideoEncoder||!window.AudioEncoder){$('msg').textContent=apple?'To export, update your iPad to the newest iPadOS (Settings, General, Software Update).':'Use the latest Chrome or Edge to export.';return}
@@ -4388,7 +4377,10 @@ async function makeEdit(attempt){
           }
         }
         if(hit!==undefined){g.fillStyle=`rgba(255,255,255,${.7*(1-Math.max(0,t-hit)/.12)})`;g.fillRect(0,0,cv.width,cv.height)}
-        if(line)caption(line.text,font,g,cv);
+        if(line){
+          const mine=[capPos,$('capstyle').value];capPos=talk.pos;$('capstyle').value=talk.style;
+          caption(line.text,font,g,cv);[capPos,$('capstyle').value]=mine;
+        }
         drawLyric(g,cv,lyric);
         watermark(g,cv);
       }
